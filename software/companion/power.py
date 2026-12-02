@@ -1,20 +1,9 @@
-"""Shut down button (Home): stop everything Hullabaloo and free the GPU.
-
-Order:
- 1. Ask Ollama to unload every loaded model right now (keep_alive 0). Ollama itself keeps running
-    (other apps may use it); the model's VRAM is freed.
- 2. Kill the old installed app if it is still running (holographic-hullabaloo.exe and its hh-backend.exe).
- 3. Stop the browser dev runner (dev.py, the black DEV window) and this backend. Whisper's VRAM is freed
-    when this process exits.
-"""
 import json, logging, os, signal, subprocess, sys, threading, time, urllib.request
 
 log = logging.getLogger("hullabaloo.power")
 OLD_APP_EXES = ("holographic-hullabaloo.exe", "hh-backend.exe")
 
-
 def unload_ollama(url="http://127.0.0.1:11434", timeout=3.0):
-    """-> list of model names that were asked to unload."""
     done = []
     try:
         with urllib.request.urlopen(url.rstrip("/") + "/api/ps", timeout=timeout) as r:
@@ -35,9 +24,7 @@ def unload_ollama(url="http://127.0.0.1:11434", timeout=3.0):
             log.warning("could not unload %s: %s", m, ex)
     return done
 
-
 def kill_old_app():
-    """Windows only. -> list of exe names that were running and got killed."""
     if sys.platform != "win32":
         return []
     killed = []
@@ -51,9 +38,7 @@ def kill_old_app():
             log.warning("taskkill %s failed: %s", exe, ex)
     return killed
 
-
 def stop_self_and_runner(delay=0.6):
-    """After `delay` (so the HTTP reply gets out): tell DEV.cmd it was a clean stop, kill dev.py, exit."""
     def go():
         time.sleep(delay)
         root = os.environ.get("HH_DEV_ROOT")
@@ -65,13 +50,12 @@ def stop_self_and_runner(delay=0.6):
         pid = os.environ.get("HH_DEV_PID")
         if pid:
             try:
-                os.kill(int(pid), signal.SIGTERM)          # TerminateProcess on Windows
+                os.kill(int(pid), signal.SIGTERM)
             except Exception as ex:
                 log.warning("could not stop the dev runner: %s", ex)
         logging.shutdown()
         os._exit(0)
     threading.Thread(target=go, daemon=True).start()
-
 
 def shutdown_everything(ollama_url, kill=True):
     unloaded = unload_ollama(ollama_url)

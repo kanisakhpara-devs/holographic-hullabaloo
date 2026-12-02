@@ -1,5 +1,3 @@
-"""Phase 2: TagStream, splitter, normalizer, filters, streaming pipeline, interrupt, latency.
-Compact: one case per rule. The exhaustive tables are a later pass."""
 import asyncio, os, sys, time
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 import pytest
@@ -12,14 +10,12 @@ from companion.memory import Memory
 from companion.states import State
 from companion.persona import build_system_prompt, PersonaStore, CONTENT
 
-
 def stream(tokens, truncated=False):
     ts = TagStream()
     out = []
     for t in tokens:
         out += ts.feed(t)
     return out + ts.flush(truncated)
-
 
 @pytest.mark.parametrize("tokens,expected", [
     (["[smug] Hello there. [eyeroll] Sure."], [("smug", "Hello there."), ("eyeroll", "Sure.")]),
@@ -42,13 +38,11 @@ def test_tagstream(tokens, expected):
     trunc = tokens[0].endswith("went on and")
     assert stream(tokens, truncated=trunc) == expected
 
-
 def test_tag_never_spoken_and_char_by_char():
     text = "[smug] Oh, you finally woke me up. [eyeroll] Thrilling stuff, really."
-    out = stream(list(text))                       # worst case: one char per token
+    out = stream(list(text))
     assert out == [("smug", "Oh, you finally woke me up."), ("eyeroll", "Thrilling stuff, really.")]
     assert normalize_tag(" Tired ") == "sleepy" and normalize_tag("nope") is None
-
 
 def test_splitter_edge_cases():
     assert split_sentences("Dr. Who is 3.14 meters tall... maybe. Okay then, fine.") == \
@@ -57,14 +51,11 @@ def test_splitter_edge_cases():
     parts = split_sentences(long)
     assert len(parts) > 1 and all(len(p) <= 221 for p in parts)
 
-
 def test_normalizer():
     assert clean_for_tts("Run 5km at 20°C, e.g. now \U0001F600") == "Run 5 kilometers at 20 degrees Celsius, for example now"
     assert clean_for_tts("This is *really* cool") == "This is really cool"
     assert clean_for_tts("\U0001F36A ✨") == ""
 
-
-# ---------------------------------------------------------------- engine
 def make(tmp_path, llm=None, realtime=0.0, tts=None):
     ev = []
     dev = SimDevice()
@@ -72,7 +63,6 @@ def make(tmp_path, llm=None, realtime=0.0, tts=None):
     e = Engine(MockSTT(), llm or MockLLM(), tts or MockTTS(), dev, Memory(str(tmp_path / "t.db")),
                emit=ev.append, realtime=realtime, audio=audio)
     return e, dev, audio, ev
-
 
 def test_first_sentence_spoken_before_llm_finishes(tmp_path):
     async def go():
@@ -92,7 +82,6 @@ def test_first_sentence_spoken_before_llm_finishes(tmp_path):
         assert len(e.latencies) == 1
     asyncio.run(go())
 
-
 def test_interrupt_within_150ms_and_history_marker(tmp_path):
     async def go():
         e, dev, audio, ev = make(tmp_path, realtime=1.0)
@@ -110,7 +99,6 @@ def test_interrupt_within_150ms_and_history_marker(tmp_path):
         assert "[you were interrupted" in e.history[-1]["content"]
     asyncio.run(go())
 
-
 def test_interrupt_while_thinking(tmp_path):
     async def go():
         e, dev, audio, ev = make(tmp_path, MockLLM(token_delay_s=0.2), realtime=1.0)
@@ -122,7 +110,6 @@ def test_interrupt_while_thinking(tmp_path):
         assert not any(x["type"] == "say" for x in ev)
         assert "before saying anything" in e.history[-1]["content"]
     asyncio.run(go())
-
 
 def test_untagged_retry_then_neutral(tmp_path):
     async def go():
@@ -136,7 +123,6 @@ def test_untagged_retry_then_neutral(tmp_path):
         assert e2.counters["untagged_replies"] == 1
     asyncio.run(go())
 
-
 def test_empty_reply_fallback(tmp_path):
     async def go():
         e, dev, audio, ev = make(tmp_path, MockLLM(script=["[smug] \U0001F600", "[smug] (laughs)"]))
@@ -144,7 +130,6 @@ def test_empty_reply_fallback(tmp_path):
         assert await e.on_text("hi") == FALLBACK[1]
         assert e.counters["fallbacks"] == 1
     asyncio.run(go())
-
 
 def test_truncated_reply_trimmed(tmp_path):
     class Cut(MockLLM):
@@ -159,7 +144,6 @@ def test_truncated_reply_trimmed(tmp_path):
         assert await e.on_text("hi") == "A complete sentence here."
     asyncio.run(go())
 
-
 def test_pg_post_filter_and_unfiltered(tmp_path):
     async def go():
         bad = "[smug] What the hell is that thing."
@@ -173,7 +157,6 @@ def test_pg_post_filter_and_unfiltered(tmp_path):
         assert "hell" in await e2.on_text("hi")
     asyncio.run(go())
 
-
 def test_blocklist_pre_filter_skips_llm(tmp_path):
     async def go():
         llm = MockLLM()
@@ -184,18 +167,16 @@ def test_blocklist_pre_filter_skips_llm(tmp_path):
         assert said and not llm.calls and e.filter.counts["block_pre"] == 1
     asyncio.run(go())
 
-
 def test_face_holds_then_neutral(tmp_path):
     async def go():
         e, dev, audio, ev = make(tmp_path, MockLLM(script=["[smug] Hello there friend. [sad] Goodbye now, friend."]),
                                  realtime=0.05)
         e.wake()
         await e.on_text("hi")
-        assert dev.face == "sad"                      # still holding the last emotion
+        assert dev.face == "sad"
         await asyncio.sleep(0.6 * 0.05 + 0.05)
         assert dev.face == "neutral"
     asyncio.run(go())
-
 
 def test_wake_from_interrupted_no_crash(tmp_path):
     e, *_ = make(tmp_path)
@@ -204,17 +185,15 @@ def test_wake_from_interrupted_no_crash(tmp_path):
     e.sm.to(State.INTERRUPTED)
     assert e.wake("ui") and e.sm.state == State.LISTENING
 
-
 def test_system_prompt_parts_and_size():
     store = PersonaStore()
     p = build_system_prompt(store.get("smug_sarcastic"), "pg", ["Kanishq"] * 8, [("Kanishq", "likes robots")] * 12,
                             "They talked about robots.")
     assert p.index("Hullabaloo") < p.index(CONTENT["pg"]) < p.index("Every single sentence") \
         < p.index("Reply in") < p.index("Examples") < p.index("People you know") < p.index("It is ")
-    assert p.count("User: ") >= 8 and len(p) / 4 < 1150      # honesty rules added Nov 22 (~1030 tokens, ctx 4096)
+    assert p.count("User: ") >= 8 and len(p) / 4 < 1150
     assert CONTENT["unfiltered"] not in p
     assert "Mumbai" in p and "custom" in store.names()
-
 
 def test_whisper_tag_and_effect():
     from companion.emotions import parse_tagged, face_for, whisperize

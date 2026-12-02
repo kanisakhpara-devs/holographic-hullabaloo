@@ -1,25 +1,11 @@
-"""Browser dev mode for Holographic Hullabaloo.
-
-    .venv\\Scripts\\python.exe software\\dev.py          (DEV.cmd does this)
-
-- Runs the backend on http://localhost:5000 and serves the UI from software/ui.
-- Python edits in software/companion restart the backend automatically (the page reconnects).
-- UI edits (html/css/js) make the open page reload itself within a second.
-- Opens Chrome on the page once the backend answers.
-- Global push-to-talk: hold Ctrl+Space anywhere in Windows (polled, no keyboard hook, so typing never lags).
-- Everything is also logged to dev_log.txt next to this folder.
-Flags: --mock (fake models, no GPU), --no-browser, --no-hotkey
-"""
 import json, os, subprocess, sys, threading, time, urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 PORT = 5000
-URL = "http://localhost:%d" % PORT          # what Chrome opens
-API = "http://127.0.0.1:%d" % PORT          # what this script calls: "localhost" tries IPv6 (::1) first on Windows,
-                                            # which the backend doesn't listen on, costing ~1 s per Ctrl+Space
+URL = "http://localhost:%d" % PORT
+API = "http://127.0.0.1:%d" % PORT
 LOG = os.path.join(ROOT, "dev_log.txt")
-
 
 def say(msg):
     line = time.strftime("%H:%M:%S ") + "[dev] " + msg
@@ -30,13 +16,11 @@ def say(msg):
     except OSError:
         pass
 
-
 def port_busy():
     import socket
     with socket.socket() as s:
         s.settimeout(0.3)
         return s.connect_ex(("127.0.0.1", PORT)) == 0
-
 
 def wait_up(timeout=180):
     t0 = time.time()
@@ -47,7 +31,6 @@ def wait_up(timeout=180):
         except Exception:
             time.sleep(0.5)
     return False
-
 
 def open_chrome():
     if not wait_up():
@@ -63,7 +46,6 @@ def open_chrome():
     import webbrowser
     webbrowser.open(URL)
 
-
 def post_ptt(down):
     try:
         t0 = time.monotonic()
@@ -76,11 +58,7 @@ def post_ptt(down):
     except Exception as ex:
         say("push-to-talk call failed: %s" % ex)
 
-
 def hotkey_thread():
-    """Hold Ctrl+Space anywhere: ptt_down on press, ptt_up on release.
-    Polls the key state every 30 ms (GetAsyncKeyState). No keyboard hook: a hook makes Windows wait on this
-    Python process for EVERY key you type, which lagged typing by seconds while models were loading."""
     if sys.platform != "win32":
         say("global Ctrl+Space only works on Windows")
         return
@@ -100,7 +78,6 @@ def hotkey_thread():
             threading.Thread(target=post_ptt, args=(False,), daemon=True).start()
         time.sleep(0.03)
 
-
 def main():
     args = sys.argv[1:]
     os.chdir(HERE)
@@ -114,7 +91,7 @@ def main():
         say("watchfiles not installed: run INSTALL_DEV.cmd first")
         input("Press Enter to close.")
         return
-    os.environ["HH_DEV_ROOT"], os.environ["HH_DEV_PID"] = ROOT, str(os.getpid())   # for the Shut down button
+    os.environ["HH_DEV_ROOT"], os.environ["HH_DEV_PID"] = ROOT, str(os.getpid())
     flag = os.path.join(ROOT, "dev_stopped.flag")
     if os.path.exists(flag):
         os.remove(flag)
@@ -131,7 +108,6 @@ def main():
 
     run_process(os.path.join(HERE, "companion"), target=subprocess.list2cmdline(cmd), target_type="command",
                 watch_filter=PythonFilter(), callback=changed, grace_period=0.5)
-
 
 if __name__ == "__main__":
     try:

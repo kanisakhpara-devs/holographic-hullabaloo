@@ -1,15 +1,3 @@
-"""Voice-loop engine. Orchestrates: wake -> listen -> STT -> LLM -> TTS -> device.
-
-Pipeline for one turn (all stages run at the same time):
-    LLM token stream -> TagStream -> sentence queue -> TTS -> audio queue -> playback + visemes
-so sentence 1 is spoken while the model is still writing sentence 2.
-
-Rules baked in:
- - Mic audio is DROPPED while THINKING/SPEAKING (no self-hearing).
- - Button press while THINKING/SPEAKING cuts the reply off (INTERRUPTED 400 ms -> LISTENING).
- - Content mode always boots PG; 'unfiltered' only via set_settings(from_ui=True).
- - privacy_mode 'faire' keeps only names + facts; 'debug' also keeps transcripts (24 h TTL).
-"""
 import asyncio, collections, logging, math, re, threading, time
 from .states import State, StateMachine, STATE_FACE
 from .emotions import parse_tagged, EMOTIONS, SpeechMap, shape_text, face_for, whisperize, WHISPER
@@ -25,7 +13,6 @@ log = logging.getLogger("hullabaloo.engine")
 from .settings import Settings, DEFAULTS
 from . import learn, websearch, extras
 
-# STT outputs Whisper invents on silence/noise
 HALLUCINATIONS = {"thanks for watching", "thank you for watching", "you", "thank you", "bye", "subtitles by",
                   "please subscribe", "thanks for watching!"}
 
@@ -33,13 +20,11 @@ INTERRUPT_HOLD_S = 0.4
 FACE_RETURN_S = 0.6
 HISTORY_KEEP = 8
 
-_STOP = object()     # sentinel: interrupted while waiting
-
+_STOP = object()
 
 def stt_reject(text: str) -> bool:
     t = (text or "").strip().lower().strip(" .!?,")
     return not t or t in HALLUCINATIONS or not re.search(r"[a-z0-9]", t)
-
 
 class Engine:
     def __init__(self, stt, llm, tts, device, memory: Memory, emit=None, realtime=1.0,
@@ -50,19 +35,19 @@ class Engine:
         self.speech = speech_map or SpeechMap()
         self.personas = personas or PersonaStore()
         self.emit = emit or (lambda e: None)
-        self.realtime = realtime          # 1.0 real time; 0 = instant (tests)
+        self.realtime = realtime
         self.state_face = {s: f for s, f in STATE_FACE.items()}
         self.sm = StateMachine(self._on_state, State.DISCONNECTED if not device.connected else State.SLEEPING)
-        self.settings = Settings(memory, settings_export)   # content is always 'pg' here
+        self.settings = Settings(memory, settings_export)
         self.extract_facts = extract_facts
         self._extract_task = None
-        self.setting_hooks = []           # callables(applied: dict) registered by the server
+        self.setting_hooks = []
         self.filter = content_filter or ContentFilter(self.settings["blocklist"])
         self.history = []
-        self.speaker = None               # person who confirmed their name this conversation (else the owner)
-        self.pending_name = None          # heard "my name is X", waiting for "yes"
-        self.turn_notes = []              # what memory did with the latest message (told to the model)
-        self.turn_web = None              # web results block for the latest message
+        self.speaker = None
+        self.pending_name = None
+        self.turn_notes = []
+        self.turn_web = None
         self._interrupt = asyncio.Event()
         self._busy = False
         self._t_button = None
@@ -76,12 +61,11 @@ class Engine:
         self.last_interrupt_ms = None
         self._selftest_stop = False
         self._selftest_running = False
-        self.mic_test = False           # wizard: transcribe utterances and report them, no reply
-        # timers, study buddy, games, night hours, proximity greetings, music (see extras.py / music.py)
+        self.mic_test = False
         self.timers = extras.Timers(memory)
         self.study = extras.Study()
         self.game = extras.Game()
-        self._events = collections.deque(maxlen=10)    # app events waiting to be spoken (timer done, break...)
+        self._events = collections.deque(maxlen=10)
         self._night = False
         self._last_greet = 0.0
         self.music = {"on": False, "level": 0.0}
@@ -89,7 +73,6 @@ class Engine:
         device.on_event = self._on_device_event_ts
         self.dev.set_power(self.sm.state not in (State.SLEEPING, State.DISCONNECTED))
 
-    # ---------- plumbing
     def attach_loop(self, loop=None):
         self._loop = loop or asyncio.get_running_loop()
         self._loop_thread = threading.get_ident()
@@ -97,9 +80,9 @@ class Engine:
     def _on_state(self, old, new):
         self.emit({"type": "state", "state": new.value, "prev": old.value})
         if getattr(self, "music", {}).get("look"):
-            self._look(0)                         # stop bobbing the moment a conversation starts
+            self._look(0)
         if old == State.SPEAKING and new == State.LISTENING:
-            self._schedule_face_return()      # face holds the last emotion, then neutral
+            self._schedule_face_return()
         elif new != State.SPEAKING:
             self._face(self.state_face[new])
         self.dev.set_power(new not in (State.SLEEPING, State.DISCONNECTED))
@@ -124,7 +107,7 @@ class Engine:
             self._face_timer = None
 
     def _face(self, emo):
-        emo = face_for(emo)                       # [whisper] shows the suspicious face
+        emo = face_for(emo)
         self._cancel_face_timer()
         self.dev.set_face(emo)
         self.emit({"type": "face", "emotion": emo})
@@ -136,7 +119,6 @@ class Engine:
     def _touch(self):
         self.last_activity = time.time()
 
-    # ---------- device events (may arrive on the serial read thread)
     def _on_device_event_ts(self, e):
         if self._loop and self._loop.is_running() and threading.get_ident() != self._loop_thread:
             self._loop.call_soon_threadsafe(self._on_device_event, e)
@@ -153,7 +135,7 @@ class Engine:
                 self._interrupt.set()
                 self.sm.to(State.DISCONNECTED, force=True)
             else:
-                self.settings["content"] = "pg"       # every (re)connect forces PG
+                self.settings["content"] = "pg"
                 if self.sm.state == State.DISCONNECTED:
                     self.sm.to(State.SLEEPING, force=True)
                 self.dev.set_power(self.sm.state not in (State.SLEEPING, State.DISCONNECTED))
@@ -177,7 +159,6 @@ class Engine:
         elif t in ("rotor", "brightness_ack"):
             self.emit({**e, "type": "device_" + t})
 
-    # ---------- inputs
     def wake(self, source="button"):
         if self.sm.state == State.INTERRUPTED:
             self.sm.to(State.LISTENING)
@@ -196,17 +177,16 @@ class Engine:
     async def _safe_warm(self):
         try:
             await self.llm.warm()
-        except Exception as ex:                 # warming is best effort
+        except Exception as ex:
             log.debug("warm failed: %s", ex)
 
     def wake_word_heard(self):
         if self._night and self.sm.state == State.SLEEPING:
-            return                                   # night hours: only the button, hotkey or typing wake it
+            return
         if self.settings.get("mic_mode") == "wake" and self.sm.state in (State.SLEEPING, State.LISTENING):
             self.wake("wake_word")
 
     def _cut_audio(self):
-        """Instant stop: audio off and mouth closed right now, the turn task cleans up after."""
         try:
             self.audio.stop()
         except Exception as ex:
@@ -214,7 +194,6 @@ class Engine:
         self._mouth("closed")
 
     def button(self):
-        """One button, three meanings depending on state."""
         s = self.sm.state
         if s in (State.THINKING, State.SPEAKING):
             self._t_button = time.monotonic()
@@ -244,14 +223,13 @@ class Engine:
         self.emit({"type": "mic_dropped", "state": self.sm.state.value, "count": self.counters["mic_dropped"]})
 
     async def on_audio(self, audio: bytes):
-        """One finished utterance (from push-to-talk release or VAD end)."""
         t0 = time.monotonic()
         if not self.mic_open():
             self.drop_mic()
             return None
         self._busy = True
         try:
-            self._last_utt_s = len(audio) / 32000.0       # PCM16 16 kHz mono: for minutes-talked usage
+            self._last_utt_s = len(audio) / 32000.0
             text = await asyncio.to_thread(self.stt.transcribe, audio)
             stt_ms = (time.monotonic() - t0) * 1000
             if stt_reject(text):
@@ -266,7 +244,6 @@ class Engine:
             self._busy = False
 
     async def on_text(self, text: str):
-        """Typed input from the UI (also used by tests)."""
         if self.sm.state in (State.SLEEPING, State.INTERRUPTED):
             self.wake("text")
         if not self.mic_open() or not text.strip():
@@ -278,12 +255,12 @@ class Engine:
             self._busy = False
 
     def speech_for(self, emo):
-        if emo == WHISPER:                        # slower, a beat before, based on the suspicious style
+        if emo == WHISPER:
             return {**self.speech_for("suspicious"), "speed": 0.9, "pause_ms": 300, "whisper": True}
         st = dict(self.speech.get(emo))
         prof = self.persona_profile()
         if prof["voice"]:
-            st["voice"] = prof["voice"]              # one voice per persona, for every emotion
+            st["voice"] = prof["voice"]
         st["speed"] = st["speed"] * prof["speed"]
         return {**st, **self.settings["voice_overrides"].get(emo, {})}
 
@@ -295,7 +272,6 @@ class Engine:
         return self._prof
 
     async def preview(self, text, emotion):
-        """Settings 'Preview' button: speak one line in an emotion and show the face."""
         if self._busy or self.sm.state in (State.THINKING, State.SPEAKING):
             return False
         self._busy = True
@@ -314,7 +290,6 @@ class Engine:
         finally:
             self._busy = False
 
-    # ---------- prompt / options
     def system_prompt(self, strict=False):
         s = self.settings
         mode = s["privacy_mode"]
@@ -330,9 +305,7 @@ class Engine:
         return {"temperature": float(self.settings["temperature"]), "top_p": 0.95, "repeat_penalty": 1.1,
                 "num_predict": NUM_PREDICT.get(self.settings["reply_length"], 160), "num_ctx": 4096}
 
-    # ---------- the turn
     async def _wait(self, aw):
-        """Await aw unless an interrupt comes first (then _STOP)."""
         if self._interrupt.is_set():
             if asyncio.iscoroutine(aw):
                 aw.close()
@@ -347,7 +320,6 @@ class Engine:
         return _STOP
 
     async def _produce(self, user_text, sent_q, lat, t_llm):
-        """Never hangs the turn: any LLM error becomes an in-character line + end marker."""
         try:
             await self._produce_inner(user_text, sent_q, lat, t_llm)
         except asyncio.CancelledError:
@@ -360,7 +332,6 @@ class Engine:
             await sent_q.put(None)
 
     async def _produce_inner(self, user_text, sent_q, lat, t_llm):
-        """LLM stream -> TagStream -> filters -> sentence queue. Retries once if untagged."""
         content = self.settings["content"]
         hist = self.history[-HISTORY_KEEP:]
         put_any = False
@@ -421,7 +392,6 @@ class Engine:
         await sent_q.put(None)
 
     async def _emit_sentences(self, ready, put, put_deflection, content):
-        """Put sentences, or a deflection if a filter trips. True = stop the reply here."""
         for emo, s in ready:
             if self.filter.check_sentence(s, content):
                 await put_deflection()
@@ -458,9 +428,9 @@ class Engine:
         self._touch()
         self._interrupt.clear()
         if self._extract_task and not self._extract_task.done():
-            self._extract_task.cancel()          # the GPU is needed for the reply now
+            self._extract_task.cancel()
         mode = self.settings["privacy_mode"]
-        event = source == "event"                 # the app speaking up (timer done, break...), not the person
+        event = source == "event"
         if event:
             self.turn_notes, self.turn_web = [], None
         else:
@@ -490,7 +460,7 @@ class Engine:
                 if item is None:
                     break
                 emo, s, sp = item
-                if prev_emo is not None:          # pause after the previous sentence (not after the last)
+                if prev_emo is not None:
                     if await self._sleep(self.speech_for(prev_emo)["pause_ms"] / 1000):
                         interrupted = True
                         break
@@ -510,7 +480,6 @@ class Engine:
                 self._mouth("closed")
                 if not ok:
                     interrupted = True
-                    # keep the words that were actually heard (by elapsed share of the audio)
                     frac = (time.monotonic() - t_play) / max(1e-3, sp.duration_s * (self.realtime or 1))
                     words = s.split()
                     heard = " ".join(words[:math.ceil(len(words) * min(1.0, frac))]) if frac > 0.1 else ""
@@ -533,7 +502,7 @@ class Engine:
         self.mem.log("assistant", said, emotion=spoken[0][0] if spoken else "", mode=mode)
         self.emit({"type": "transcript", "role": "assistant", "text": said,
                    "emotions": [e for e, _ in spoken]})
-        self.sm.to(State.LISTENING)          # mic reopens only now
+        self.sm.to(State.LISTENING)
         self._touch()
         self._schedule_extract(user_text)
         self.mem.set_usage_secs(usage_row, heard_s + talk_s)
@@ -553,7 +522,6 @@ class Engine:
         self.history = self.history[-2 * HISTORY_KEEP:]
 
     async def _sleep_real(self, secs):
-        """Interruptible sleep in real seconds. True if interrupted."""
         if secs <= 0:
             return self._interrupt.is_set()
         try:
@@ -563,12 +531,9 @@ class Engine:
             return False
 
     async def _sleep(self, secs):
-        """Interruptible sleep in scaled time (realtime=0 in tests means instant)."""
         return await self._sleep_real(secs * self.realtime)
 
     async def _play_timeline(self, tl, dur):
-        """Walk the viseme timeline in (scaled) real time. False if interrupted.
-        Starts when playback starts, shifted by output latency + lipsync_offset_ms."""
         offset = getattr(self.audio, "output_latency_s", 0.0) + float(self.settings["lipsync_offset_ms"]) / 1000
         t0 = time.monotonic()
         for t, v in tl:
@@ -595,12 +560,11 @@ class Engine:
         self.emit({"type": "interrupted", "said_so_far": said})
         await asyncio.sleep(INTERRUPT_HOLD_S * self.realtime)
         if self.sm.state == State.INTERRUPTED:
-            self.sm.to(State.LISTENING)      # mic reopens; user is now talking
+            self.sm.to(State.LISTENING)
         self._interrupt.clear()
         self._touch()
         return None
 
-    # ---------- memory (explicit only: see learn.py)
     def who(self):
         return self.speaker or self.settings.get("owner_name") or "you"
 
@@ -617,7 +581,6 @@ class Engine:
         self.emit({"type": "memory", "kind": "person", "value": name})
 
     def _learn(self, text):
-        """Explicit learning only. Fills self.turn_notes so the reply says what was saved."""
         notes, owner = [], self.settings.get("owner_name") or ""
         if self.pending_name:
             p, self.pending_name = self.pending_name, None
@@ -630,7 +593,7 @@ class Engine:
         if m:
             n = learn.clean_name(m.group(1))
             if n and owner and n.lower() == owner.lower():
-                self.speaker = None                       # it's the owner
+                self.speaker = None
                 notes.append(f"They said they are {owner}, your owner.")
             elif n:
                 self.pending_name = n
@@ -670,7 +633,6 @@ class Engine:
         self.emit({"type": "web_results", "count": len(res)})
 
     def _schedule_extract(self, user_text):
-        """Background LLM fact guessing was removed (it saved junk). Kept as a no-op for old callers."""
         return
 
     def _finish_conversation(self):
@@ -680,7 +642,7 @@ class Engine:
         try:
             asyncio.get_running_loop()
         except RuntimeError:
-            return                           # no loop (sync caller): skip the summary
+            return
         asyncio.ensure_future(self._summarize(hist))
 
     async def _summarize(self, hist):
@@ -694,7 +656,6 @@ class Engine:
         except Exception as ex:
             log.warning("summary failed: %s", ex)
 
-    # ---------- idle / settings
     async def idle_loop(self):
         if not self._loop:
             self.attach_loop()
@@ -713,7 +674,6 @@ class Engine:
                 log.exception("timers / study / night tick failed")
 
     def set_settings(self, patch: dict, from_ui: bool = False):
-        """Validate + apply. Returns {key: error} for rejected keys (empty if all fine)."""
         patch = dict(patch or {})
         pre = {}
         if "persona" in patch and patch["persona"] not in self.personas.names():
@@ -730,8 +690,8 @@ class Engine:
 
     def _apply_live(self, applied):
         if {"persona", "custom_persona_text"} & set(applied) and hasattr(self, "history"):
-            self.history = []           # old replies in the old voice made the model keep talking like the old persona
-        if applied.get("owner_name"):                 # facts saved as "you" before the name was set
+            self.history = []
+        if applied.get("owner_name"):
             self.mem.rename_person("you", applied["owner_name"])
         if applied.get("privacy_mode") == "faire":
             self.mem.enter_faire_mode()
@@ -751,10 +711,7 @@ class Engine:
             except Exception as ex:
                 log.warning("setting hook failed: %s", ex)
 
-    # ---------- device: self test, swap
     async def selftest(self, step_s: float = 1.0):
-        """Diagnostics loopback: all 12 faces, then all 6 mouth shapes, one per step_s, straight to the
-        device (and the UI preview). Refused while a turn is running. Stops if the link drops."""
         if self._busy or self._selftest_running or self.sm.state in (State.THINKING, State.SPEAKING, State.DISCONNECTED):
             return False
         self._busy = self._selftest_running = True
@@ -781,8 +738,6 @@ class Engine:
         return done == len(steps)
 
     async def calibrate_beep(self):
-        """Settings 'calibrate': play a beep and flash the mouth shape ah at the moment the beep should be
-        heard (output latency + lipsync offset), so the offset can be tuned by eye and ear."""
         if self._busy or self.sm.state in (State.THINKING, State.SPEAKING):
             return False
         self._busy = True
@@ -804,7 +759,6 @@ class Engine:
         self._selftest_stop = True
 
     def swap_device(self, new_dev):
-        """Switch simulator <-> serial at runtime (settings device_mode / serial_port)."""
         old = self.dev
         self._selftest_stop = True
         self._cut_audio()
@@ -841,7 +795,6 @@ class Engine:
                 "wake_status": getattr(self, "wake_status", {"ok": False, "message": "off", "phrase": ""}),
                 "extras": self.extras_status()}
 
-    # ---------- timers, study buddy, games, night hours (extras.py)
     def _now_local(self):
         try:
             from zoneinfo import ZoneInfo
@@ -859,7 +812,6 @@ class Engine:
         self.emit({"type": "extras", **self.extras_status()})
 
     def _commands(self, text):
-        """Timer, study and game commands in what they said. Adds notes, so the reply says what really happened."""
         notes = self.turn_notes
         changed = False
         cmd = extras.parse_timer_command(text, self._now_local().replace(tzinfo=None))
@@ -927,8 +879,6 @@ class Engine:
             self._emit_extras()
 
     def queue_event(self, instruction, urgent=False):
-        """Something the app wants it to say (timer done...). Spoken as soon as it is not busy.
-        Urgent ones (timers, reminders) are spoken during night hours too; the rest are dropped then."""
         self._events.append((instruction, urgent))
 
     async def _speak_event(self, instruction):
@@ -990,7 +940,6 @@ class Engine:
         if changed:
             self._emit_extras()
 
-    # ---------- music reactions (music.py calls this on the loop)
     def _look(self, cols):
         self.music["look"] = cols
         if hasattr(self.dev, "set_look"):

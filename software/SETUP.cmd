@@ -1,5 +1,4 @@
 @echo off
-rem One-time setup: creates software\.venv with Python 3.11 and installs requirements.txt.
 cd /d "%~dp0"
 echo Creating software\.venv and installing packages (this takes a while). Output: setup_log.txt
 echo Setup log > setup_log.txt

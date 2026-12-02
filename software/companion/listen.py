@@ -1,28 +1,15 @@
-"""Mic frames -> utterances. VAD (silero onnx, else webrtcvad, else energy), 300 ms pre-roll,
-end of speech on silence, push-to-talk, mic gating, level meter, openWakeWord wake word.
-
-Mic modes (setting mic_mode): off = no stream at all; hotkey = the stream is opened only while
-push-to-talk is held; wake = stream open, but frames go only to the wake word model until it hears the
-wake word, then one utterance is captured.
-
-Mic gating: frames are DROPPED (not queued) whenever the engine is not listening, plus an
-echo tail guard of ECHO_TAIL_S after speaking ends so the room echo of the last word is
-not heard as the user.
-"""
 import asyncio, collections, logging, time
 import numpy as np
 
 log = logging.getLogger("hullabaloo.listen")
 
 FRAME_BYTES = 480 * 2
-PREROLL_FRAMES = 10            # 300 ms
+PREROLL_FRAMES = 10
 MAX_UTTERANCE_S = 15
 ECHO_TAIL_S = 0.3
 LEVEL_HZ = 15
 
-
 def rms_level(frame: bytes) -> float:
-    """0..1, roughly dBFS -60..0 mapped linearly."""
     x = np.frombuffer(frame, np.int16).astype(np.float32)
     if not len(x):
         return 0.0
@@ -30,8 +17,6 @@ def rms_level(frame: bytes) -> float:
     db = 20 * np.log10(max(r, 1e-6))
     return float(min(1.0, max(0.0, (db + 60) / 60)))
 
-
-# ---------------------------------------------------------------- VAD backends
 class EnergyVAD:
     name = "energy"
 
@@ -41,7 +26,6 @@ class EnergyVAD:
     def is_speech(self, frame):
         return rms_level(frame) > self.threshold
 
-
 class WebRtcVAD:
     name = "webrtcvad"
 
@@ -50,12 +34,9 @@ class WebRtcVAD:
         self.v = webrtcvad.Vad(aggressiveness)
 
     def is_speech(self, frame):
-        # webrtcvad flags faint noise as speech; require some energy too (about -42 dBFS)
         return rms_level(frame) > 0.3 and self.v.is_speech(frame, 16000)
 
-
 class SileroVAD:
-    """silero-vad wants 512 sample windows at 16 kHz; frames are 480, so we keep a carry buffer."""
     name = "silero"
 
     def __init__(self, threshold=0.5):
@@ -73,7 +54,6 @@ class SileroVAD:
             self.last = float(self.model(torch.from_numpy(w.copy()), 16000).item())
         return self.last > self.threshold
 
-
 def make_vad():
     for cls in (SileroVAD, WebRtcVAD):
         try:
@@ -84,10 +64,7 @@ def make_vad():
             log.warning("VAD %s unavailable: %s", cls.name, ex)
     return EnergyVAD()
 
-
-# ---------------------------------------------------------------- utterance detector
 class UtteranceDetector:
-    """feed(frame) -> bytes of a finished utterance, or None."""
 
     def __init__(self, vad, silence_ms=700, min_speech_ms=240):
         self.vad = vad
@@ -114,7 +91,7 @@ class UtteranceDetector:
         return out or None
 
     def feed(self, frame: bytes):
-        if self.ptt:                               # push-to-talk: no VAD end of speech
+        if self.ptt:
             self.buf.append(frame)
             if len(self.buf) * 0.03 > MAX_UTTERANCE_S:
                 return self.ptt_up()
@@ -124,7 +101,7 @@ class UtteranceDetector:
             self.pre.append(frame)
             if sp:
                 self.speech_frames += 1
-                if self.speech_frames >= 3:        # 90 ms of speech starts an utterance
+                if self.speech_frames >= 3:
                     self.in_speech = True
                     self.buf = list(self.pre)
                     self.pre.clear()
@@ -149,27 +126,18 @@ class UtteranceDetector:
     def active(self):
         return self.in_speech
 
-
-# ---------------------------------------------------------------- wake word
-# openWakeWord, fully local, no account. Its models are NOT shipped inside the pip package: the old build crashed
-# with "hey_jarvis_v0.1.onnx ... File doesn't exist". They are now downloaded once (a few MB, from the
-# openWakeWord GitHub releases) into <data dir>/wakeword/oww/ and loaded from there.
 OWW_STOCK = "hey_jarvis_v0.1"
-
 
 def oww_dir():
     from .paths import p as data_path
     return data_path("wakeword", "oww")
 
-
 def find_custom():
-    """A custom model you trained, e.g. <data dir>/wakeword/hey_hullabaloo.onnx (see docs/WAKE_WORD.md)."""
     import glob, os
     from .paths import p as data_path
     os.makedirs(data_path("wakeword"), exist_ok=True)
     found = sorted(glob.glob(data_path("wakeword", "*.onnx")))
     return found[0] if found else None
-
 
 def phrase_of(path):
     import os
@@ -177,9 +145,7 @@ def phrase_of(path):
         return "hey jarvis"
     return os.path.splitext(os.path.basename(path))[0].split("_v")[0].replace("_", " ").replace("-", " ")
 
-
 def ensure_oww_models(target=None):
-    """Download the feature models + hey_jarvis once. Returns the folder. Raises on no internet."""
     import os
     target = target or oww_dir()
     need = [os.path.join(target, f) for f in ("melspectrogram.onnx", "embedding_model.onnx", OWW_STOCK + ".onnx")]
@@ -191,15 +157,13 @@ def ensure_oww_models(target=None):
         raise RuntimeError("wake word model download incomplete: " + ", ".join(os.path.basename(m) for m in missing))
     return target
 
-
 class WakeWord:
-    """openWakeWord on 80 ms chunks. Uses a custom .onnx in the wakeword folder if there is one, else 'hey jarvis'."""
 
     def __init__(self, sensitivity=0.5, model_path=None, model_factory=None, models_dir=None):
         import os
         self.sensitivity = float(sensitivity)
         self.carry = b""
-        if model_factory:                          # tests
+        if model_factory:
             self.m, self.phrase = model_factory(), "test"
             return
         d = models_dir or ensure_oww_models()
@@ -213,10 +177,10 @@ class WakeWord:
     def heard(self, frame: bytes) -> bool:
         self.carry += frame
         hit = False
-        while len(self.carry) >= 2560:             # openWakeWord wants 80 ms chunks
+        while len(self.carry) >= 2560:
             chunk, self.carry = self.carry[:2560], self.carry[2560:]
             scores = self.m.predict(np.frombuffer(chunk, np.int16))
-            thr = 1.0 - self.sensitivity * 0.9     # sensitivity 0..1 -> threshold 1.0..0.1
+            thr = 1.0 - self.sensitivity * 0.9
             hit = hit or any(v >= thr for v in scores.values())
         if hit:
             self.m.reset()
@@ -226,16 +190,13 @@ class WakeWord:
     def close(self):
         pass
 
-
-# ---------------------------------------------------------------- pipeline
 class MicPipeline:
-    """Glue between mic frames (any thread) and the engine (asyncio loop)."""
 
     def __init__(self, engine, vad=None, wake=None, noise_gate=0.0, emit=None):
         self.eng = engine
         self.det = UtteranceDetector(vad or make_vad(), int(engine.settings.get("vad_silence_ms", 700)))
         self.wake = wake
-        self.noise_gate = noise_gate               # 0..1 level below which frames count as silence
+        self.noise_gate = noise_gate
         self.emit = emit or engine.emit
         self.loop = None
         self._last_level = 0.0
@@ -244,12 +205,12 @@ class MicPipeline:
         self._was_closed_at = 0.0
         self._ptt = False
         self._drop_episode = False
-        self.armed = False                         # wake mode: wake word heard, capturing one utterance
+        self.armed = False
         self._armed_at = 0.0
-        self.on_ptt_change = None                  # server hook: opens/closes the mic stream
-        self._partial_busy = False                 # live captions: one rough transcription at a time
+        self.on_ptt_change = None
+        self._partial_busy = False
         self._partial_at = 0.0
-        self._capture_id = 0                       # bumps per utterance, so late partials are ignored
+        self._capture_id = 0
         self.utterances = 0
 
     def mode(self):
@@ -270,16 +231,14 @@ class MicPipeline:
         return now - self._was_closed_at >= ECHO_TAIL_S * (self.eng.realtime or 1)
 
     def on_frame(self, frame: bytes):
-        """Nothing is captured unless push-to-talk is held, or (wake mode) right after the wake word.
-        Before the wake word, frames only go to the wake word model and are thrown away."""
         mode, now = self.mode(), time.monotonic()
         st = self.eng.sm.state.value
-        testing = getattr(self.eng, "mic_test", False)   # wizard / settings mic test: user started it
+        testing = getattr(self.eng, "mic_test", False)
         if mode == "off" and not testing:
             return
         if not self._ptt and not testing:
             if mode != "wake":
-                return                              # hotkey mode: stray frame after release
+                return
             if not self.armed:
                 if self.wake and st in ("sleeping", "listening"):
                     try:
@@ -292,7 +251,7 @@ class MicPipeline:
                         log.warning("wake word error: %s", ex)
                 return
             if not self.det.active and now - self._armed_at > 8:
-                self.armed = False                  # said the wake word, then nothing
+                self.armed = False
                 self.emit({"type": "wake_timeout"})
                 return
         lvl = rms_level(frame)
@@ -302,7 +261,6 @@ class MicPipeline:
         if not self._gate_open():
             if self.det.active:
                 self.det.reset()
-            # count once per stretch of you talking while it was busy, not once per 30 ms frame
             if lvl > 0.45 and not self._drop_episode:
                 self._drop_episode = True
                 self._dropped += 1
@@ -318,7 +276,7 @@ class MicPipeline:
             if not was_active:
                 self._capture_id += 1
                 self._partial_at = now
-            self.eng._touch()                       # user is talking: no idle sleep
+            self.eng._touch()
             self._maybe_partial(now)
         if utt:
             self.armed = False
@@ -327,7 +285,6 @@ class MicPipeline:
     PARTIAL_EVERY_S = 0.6
 
     def _maybe_partial(self, now):
-        """Rough text of what you've said so far, about every 0.6 s, so Home shows your words live."""
         if self._partial_busy or now - self._partial_at < self.PARTIAL_EVERY_S or not self.loop:
             return
         if getattr(self.eng, "mic_test", False) or not getattr(self.eng.settings, "get", None):
@@ -335,7 +292,7 @@ class MicPipeline:
         if not self.eng.settings.get("live_captions", True):
             return
         audio = b"".join(self.det.buf)
-        if len(audio) < 16000 * 2 * 0.5:            # under half a second: nothing useful yet
+        if len(audio) < 16000 * 2 * 0.5:
             return
         self._partial_at, self._partial_busy, cid = now, True, self._capture_id
 
@@ -361,11 +318,11 @@ class MicPipeline:
         if self._ptt:
             return
         if self.on_ptt_change:
-            self.on_ptt_change(True)                # open the mic stream now
+            self.on_ptt_change(True)
         if self.eng.sm.state.value == "sleeping":
             self.eng.wake("ptt")
         if self.eng.sm.state.value in ("thinking", "speaking"):
-            self.eng.button()                       # holding PTT while it talks = interrupt
+            self.eng.button()
         self._ptt = True
         self.det.ptt_down()
         self._capture_id += 1
@@ -377,6 +334,6 @@ class MicPipeline:
         self._ptt = False
         utt = self.det.ptt_up()
         if self.on_ptt_change:
-            self.on_ptt_change(False)               # close it again (hotkey mode)
+            self.on_ptt_change(False)
         if utt:
             self._submit(utt)

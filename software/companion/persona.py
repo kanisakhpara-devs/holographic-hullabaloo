@@ -1,8 +1,3 @@
-"""Personas (plain .txt files) and the system prompt builder (prompt section 4.3).
-
-Order: persona, content rule, format rule, answer style rule, few-shot examples,
-memory block, time block. Content mode 'unfiltered' can only come from the UI.
-"""
 import os, re
 from datetime import datetime
 from .emotions import EMOTIONS
@@ -51,7 +46,6 @@ LENGTH_RULE = {
 }
 NUM_PREDICT = {"short": 90, "normal": 160, "long": 320}
 
-# worded as a dial on top of the persona, so it doesn't turn every persona into the smug one
 SARCASM = {
     0: "Sarcasm dial: 0 of 3. Stay in your character but be warm, with only light teasing.",
     1: "Sarcasm dial: 1 of 3. Stay in your character with a little sarcasm.",
@@ -60,10 +54,6 @@ SARCASM = {
 }
 ROAST = "Roast the person you are talking to a little more than usual, playfully and never about protected traits."
 
-# Examples are now per persona (the "Examples:" part of each persona file). Before Nov 25 every persona got the
-# same 10 smug examples, and a 4B model copies examples far more than it follows a one line description, so the
-# wizard and the hype buddy both came out smug. These 3 are added to every persona: they teach honesty, not tone.
-# No example uses a person's name: the old "My name is Riya" example made it call people Riya.
 HONESTY_SHOTS = [
     ("What did you think of Phil Knight's biography of Jack Ma?",
      "[suspicious] Phil Knight never wrote one. [neutral] He wrote Shoe Dog, about Nike."),
@@ -72,22 +62,12 @@ HONESTY_SHOTS = [
     ("No, you're wrong, the sun goes around the Earth.",
      "[eyeroll] It doesn't. [neutral] Show me real proof and I'll think about it."),
 ]
-FEW_SHOT = HONESTY_SHOTS          # kept for old imports
+FEW_SHOT = HONESTY_SHOTS
 
 VOICE_RX = re.compile(r"^\s*voice\s*:\s*([a-z]{2}_[a-z]+)\s*$", re.I)
 SPEED_RX = re.compile(r"^\s*speed\s*:\s*([0-9.]+)\s*$", re.I)
 
-
 def parse_persona(raw: str) -> dict:
-    """Persona file -> {text, voice, speed, examples}. Format (only the description is required):
-
-        voice: bm_george              (optional: Kokoro voice for every sentence of this persona)
-        speed: 0.95                   (optional: multiplies the speaking speed)
-        You are Hullabaloo, ...       (the description, any number of lines)
-        Examples:
-        User: something they say
-        You: [smug] what you answer, with emotion tags
-    """
     voice, speed, desc, examples, user = "", 1.0, [], [], None
     in_ex = False
     for line in (raw or "").splitlines():
@@ -113,9 +93,7 @@ def parse_persona(raw: str) -> dict:
         desc.append(line)
     return {"text": "\n".join(desc).strip(), "voice": voice, "speed": speed, "examples": examples[:12]}
 
-
 class PersonaStore:
-    """Lists persona .txt files from a user folder (editable, first) and the bundled folder."""
 
     def __init__(self, user_dir=None):
         self.user_dir = user_dir
@@ -158,10 +136,7 @@ class PersonaStore:
         with open(os.path.join(self.user_dir, name + ".txt"), "w", encoding="utf-8") as f:
             f.write(text + "\n")
 
-
-# kept for old imports
 PERSONAS = {n: PersonaStore().get(n) for n in PersonaStore().names() if n != CUSTOM}
-
 
 def memory_block(people, facts, last_summary=""):
     parts = []
@@ -175,7 +150,6 @@ def memory_block(people, facts, last_summary=""):
         parts.append("Use this naturally. Never read it out as a list unprompted.")
     return " ".join(parts)
 
-
 def time_block(now=None, tz_name="Asia/Kolkata"):
     try:
         from zoneinfo import ZoneInfo
@@ -185,12 +159,10 @@ def time_block(now=None, tz_name="Asia/Kolkata"):
     city = "Mumbai" if tz_name in ("Asia/Kolkata", "Asia/Calcutta") else tz_name.split("/")[-1].replace("_", " ")
     return f"It is {now:%A}, {now.day} {now:%B %Y}, {now:%I:%M %p} in {city}."
 
-
 def build_system_prompt(persona_text: str, content: str = "pg", people=(), facts=(), last_summary: str = "",
                         reply_length: str = "normal", sarcasm_level: int = 2, roast_user: bool = False,
                         now=None, tz_name="Asia/Kolkata", strict_reminder=False, owner="", speaker="",
                         notes=(), web=None, extra=()) -> str:
-    # old call style: build_system_prompt("smug_sarcastic", "pg", ...) with a persona NAME
     if persona_text in PERSONAS:
         persona_text = PERSONAS[persona_text]
     prof = parse_persona(persona_text)

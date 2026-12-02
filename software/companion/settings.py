@@ -1,9 +1,3 @@
-"""All settings keys: type, default, validation, and whether a change takes effect live.
-
-Stored in SQLite (JSON values) and mirrored to <app data>/settings.json.
-`content` is never persisted: it is always 'pg' at start and on device reconnect,
-and only a UI call (from_ui=True) can set it to 'unfiltered'.
-"""
 import json, logging, os, re
 from .emotions import EMOTIONS, validate_speech_entry
 from .states import State
@@ -12,10 +6,8 @@ log = logging.getLogger("hullabaloo.settings")
 
 STATES = [s.value for s in State]
 
-
 class Bad(ValueError):
     pass
-
 
 def _choice(*opts):
     def f(v):
@@ -23,7 +15,6 @@ def _choice(*opts):
             raise Bad(f"must be one of {', '.join(opts)}")
         return v
     return f
-
 
 def _num(lo, hi, cast=float):
     def f(v):
@@ -40,12 +31,10 @@ def _num(lo, hi, cast=float):
         return x
     return f
 
-
 def _bool(v):
     if not isinstance(v, bool):
         raise Bad("must be true or false")
     return v
-
 
 def _text(maxlen, pattern=None):
     def f(v):
@@ -58,7 +47,6 @@ def _text(maxlen, pattern=None):
         return v
     return f
 
-
 def _hotkey(v):
     v = _text(40)(v)
     parts = v.split("+")
@@ -67,13 +55,11 @@ def _hotkey(v):
         raise Bad("hotkey like Ctrl+Space or Ctrl+Shift+H")
     return v
 
-
 def _local_url(v):
     v = _text(100, r"https?://(127\.0\.0\.1|localhost|\[::1\])(:\d{1,5})?/?")(v)
     if not v:
         raise Bad("required")
     return v
-
 
 def _timezone(v):
     v = _text(64)(v)
@@ -83,7 +69,6 @@ def _timezone(v):
     except Exception:
         raise Bad("unknown time zone (example: Asia/Kolkata)")
     return v
-
 
 def _voice_overrides(v):
     if not isinstance(v, dict):
@@ -100,7 +85,6 @@ def _voice_overrides(v):
         out[e] = {k: clean[k] for k in o if k in clean}
     return out
 
-
 def _emotion_map(v):
     if not isinstance(v, dict):
         raise Bad("must be an object of state -> emotion")
@@ -109,13 +93,11 @@ def _emotion_map(v):
             raise Bad(f"bad entry {s!r}: {e!r}")
     return dict(v)
 
-
 def _hhmm(v):
     v = _text(5)(v)
     if not re.fullmatch(r"([01]?\d|2[0-3]):[0-5]\d", v):
         raise Bad("time like 23:00")
     return v
-
 
 def _persona(v):
     v = _text(40, r"[a-z0-9_]+")(v)
@@ -123,9 +105,6 @@ def _persona(v):
         raise Bad("required")
     return v
 
-
-# key: (default, validator, live, helper text). live=False means: saved now, used after
-# the named component reloads (noted in `needs`).
 SCHEMA = {
     "persona":               ("smug_sarcastic", _persona, True, "Personality file from the personas folder."),
     "custom_persona_text":   ("", _text(1200), True, "Your own persona text, used when persona is 'custom'."),
@@ -172,7 +151,6 @@ SCHEMA = {
     "ui_theme":              ("classic", _choice("classic", "glass"), True, "Classic sage cards, or liquid glass."),
     "ui_animations":         (True, _bool, True, "Background waves and other animations (ignores the Windows animation setting)."),
     "ui_scale":              (1.0, _num(0.8, 1.5), True, "Text and bubble size; the layout reflows."),
-    # routines (Nov 25)
     "proximity_greet":       (False, _bool, True, "Say hello (in character) when someone comes near, instead of just waking up."),
     "greet_cooldown_min":    (10, _num(1, 120, int), True, "Minutes before it greets again."),
     "night_sleep":           (False, _bool, True, "Sleep during night hours. Proximity and the wake word are ignored then; the button, hotkey and typing still work, and timers still ring."),
@@ -187,15 +165,12 @@ SCHEMA = {
 DEFAULTS = {k: v[0] for k, v in SCHEMA.items()}
 NEEDS_RELOAD = {"stt_model": "speech recognizer", "stt_device": "speech recognizer", "tts_device": "voice"}
 
-
 def validate(key, value):
     if key not in SCHEMA:
         raise Bad("unknown setting")
     return SCHEMA[key][1](value)
 
-
 class Settings(dict):
-    """dict of current values + persistence. Use update_from() for changes."""
 
     def __init__(self, mem, export_path=None):
         super().__init__(json.loads(json.dumps(DEFAULTS)))
@@ -209,7 +184,7 @@ class Settings(dict):
             try:
                 v = json.loads(raw)
             except ValueError:
-                v = raw                                # older plain-string rows
+                v = raw
                 if isinstance(DEFAULTS[k], bool):
                     v = raw == "True"
                 elif isinstance(DEFAULTS[k], (int, float)):
@@ -224,7 +199,6 @@ class Settings(dict):
         self["content"] = "pg"
 
     def update_from(self, patch: dict, from_ui=False):
-        """Validate everything first, then apply. Returns (applied, errors)."""
         applied, errors = {}, {}
         if not isinstance(patch, dict):
             return {}, {"_": "patch must be an object"}

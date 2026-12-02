@@ -1,14 +1,9 @@
 "use strict";
-/* Liquid glass effects (glass theme only, off when Animations is off):
-   1. Dock magnify: buttons near the cursor swell a little, more the closer it is (like his Atrium taskbar).
-   2. Liquid: a droplet under the cursor refracts (bends) whatever is beneath it, stretches as you drag it and
-      leaves a wake of smaller droplets; clicks and fast flicks send out a ring wave that distorts the page. */
 (() => {
   const on = () => { const st = document.getElementById("stage"); return st && st.classList.contains("glass") && !st.classList.contains("still"); };
 
-  /* ---------- 1. dock magnify ---------- */
   const MAG_SEL = ".pill, .tab, .mic.seg button, .cat";
-  const RADIUS = 150, MAX = 0.12;                 /* px of influence, +12% at the cursor */
+  const RADIUS = 150, MAX = 0.12;
   let magged = [];
   function magnify(x, y) {
     const now = [];
@@ -19,7 +14,7 @@
       const d = Math.hypot(dx, dy);
       if (d < RADIUS) {
         const t = 1 - d / RADIUS;
-        const grow = Math.min(MAX, 14 / r.width);         /* at most ~14 px wider, so wide buttons don't burst their column */
+        const grow = Math.min(MAX, 14 / r.width);
         el.style.setProperty("--mag", (1 + grow * t * t).toFixed(3));
         now.push(el);
       }
@@ -29,22 +24,19 @@
   }
   function unmagnify() { magged.forEach(el => el.style.setProperty("--mag", 1)); magged = []; }
 
-  /* ---------- 2. real liquid: refraction, not drawn circles ----------
-     Each droplet/ring is a small element that captures what's behind it (backdrop-filter) and bends it with an
-     SVG displacement map (filter), so text and buttons under the cursor actually warp like through water. */
   const NS = "http://www.w3.org/2000/svg";
   const svg = document.createElementNS(NS, "svg");
   svg.setAttribute("width", "0"); svg.setAttribute("height", "0");
   svg.style.cssText = "position:absolute;width:0;height:0";
   document.body.appendChild(svg);
-  function mapURL(kind) {            /* displacement map: R = x shift, G = y shift, 128 = none */
+  function mapURL(kind) {
     const n = 128, c = document.createElement("canvas"); c.width = c.height = n;
     const x = c.getContext("2d"), im = x.createImageData(n, n);
     for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
       const dx = (i + .5) / n * 2 - 1, dy = (j + .5) / n * 2 - 1, r = Math.hypot(dx, dy);
       let f = 0;
-      if (kind === "drop" && r < 1) f = -Math.sin(Math.PI * r) * (1 - r * .3);   /* magnifying lens, strongest mid-radius */
-      if (kind === "ring" && r > .55 && r < 1) f = Math.sin((r - .55) / .45 * Math.PI);  /* a band that pushes outward */
+      if (kind === "drop" && r < 1) f = -Math.sin(Math.PI * r) * (1 - r * .3);
+      if (kind === "ring" && r > .55 && r < 1) f = Math.sin((r - .55) / .45 * Math.PI);
       const k = (j * n + i) * 4, nx = r ? dx / r : 0, ny = r ? dy / r : 0;
       im.data[k] = 128 + 127 * nx * f; im.data[k + 1] = 128 + 127 * ny * f; im.data[k + 2] = 128; im.data[k + 3] = 255;
     }
@@ -72,7 +64,6 @@
     document.body.appendChild(d);
     return { el: d, size, x: -999, y: -999, vx: 0, vy: 0 };
   }
-  /* the main droplet and a wake of smaller ones, each chasing the one in front */
   const drops = [blob(120, .16), blob(78, .14), blob(52, .12), blob(34, .1)];
   const STIFF = [.22, .16, .13, .11], DAMP = [.62, .66, .7, .72];
   let px = -999, py = -999, inside = false, lastMove = 0, raf = 0, lastRing = 0, prevX = 0, prevY = 0;
@@ -93,7 +84,7 @@
       d.vx = (d.vx + (tx - d.x) * STIFF[i]) * DAMP[i]; d.vy = (d.vy + (ty - d.y) * STIFF[i]) * DAMP[i];
       d.x += d.vx; d.y += d.vy;
       const sp = Math.hypot(d.vx, d.vy), ang = Math.atan2(d.vy, d.vx);
-      const st = Math.min(.55, sp / 40);                                /* stretch along the motion, like a drop being dragged */
+      const st = Math.min(.55, sp / 40);
       d.el.style.transform = `translate(${d.x - d.size / 2}px,${d.y - d.size / 2}px) rotate(${ang}rad) scale(${1 + st},${1 - st * .5})`;
       d.el.style.opacity = show ? (i ? Math.min(1, sp / 6) * (1 - i * .18) : 1) : 0;
       if (sp > .05 || Math.hypot(tx - d.x, ty - d.y) > .5) busy = true;
@@ -119,7 +110,7 @@
     inside = !!(e.target.closest && e.target.closest("#stage"));
     magnify(px, py);
     const sp = Math.hypot(px - prevX, py - prevY); prevX = px; prevY = py;
-    if (inside && sp > 38 && lastMove - lastRing > 160) { ring(px, py, .6); lastRing = lastMove; }   /* fast flick: a small wave */
+    if (inside && sp > 38 && lastMove - lastRing > 160) { ring(px, py, .6); lastRing = lastMove; }
     kick();
   }, { passive: true });
   document.addEventListener("pointerleave", () => { inside = false; unmagnify(); kick(); });

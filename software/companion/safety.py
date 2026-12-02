@@ -1,19 +1,11 @@
-"""PG post-filter and user blocklist. Runs IN ADDITION to the prompt rules.
-
-PG filter: only in content mode 'pg'. Blocklist: in every mode, applied to the
-user's text (pre-filter, skip the LLM) and to every model sentence (post-filter).
-Tripped sentences are replaced by an in-character deflection.
-"""
 import itertools, os, re
 
 DATA = os.path.join(os.path.dirname(__file__), "data")
-
 
 def _load_lines(name):
     path = os.path.join(DATA, name)
     with open(path, encoding="utf-8") as f:
         return [l.strip() for l in f if l.strip() and not l.startswith("#")]
-
 
 def _word_rx(words):
     parts = []
@@ -29,10 +21,7 @@ def _word_rx(words):
         return None
     return re.compile(r"\b(?:" + "|".join(parts) + r")\b", re.I)
 
-
-# common disguises: f*ck, sh!t, a$$
 _LEET = str.maketrans({"!": "i", "1": "i", "$": "s", "@": "a", "0": "o", "3": "e", "*": "u"})
-
 
 class ContentFilter:
     def __init__(self, blocklist=()):
@@ -62,14 +51,12 @@ class ContentFilter:
         return bool(self.block_rx) and any(self.block_rx.search(v) for v in self._variants(text))
 
     def check_user(self, text):
-        """True if the user's text hits the blocklist (then skip the LLM and deflect)."""
         if self.is_blocked(text):
             self.counts["block_pre"] += 1
             return True
         return False
 
     def check_sentence(self, text, content="pg"):
-        """Return None if fine, or a reason string if the sentence must be replaced."""
         if self.is_blocked(text):
             self.counts["block_post"] += 1
             return "blocklist"

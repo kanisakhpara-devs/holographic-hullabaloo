@@ -1,5 +1,4 @@
 "use strict";
-/* First run setup wizard: 9 steps, each re-checked from the backend, each with Retry. */
 const WSTEPS = ["GPU", "Ollama", "Language model", "Speech recognition", "Voice", "Microphone", "Speaker", "Device", "Test conversation"];
 S.micOk = false; S.spkOk = false; S.turnMs = null;
 
@@ -8,7 +7,7 @@ async function refreshSetup() {
   if (r.ok && r.data) S.setup = r.data;
   renderWizard();
 }
-async function checkSetup() {              /* on connect: show the wizard until it has been completed once */
+async function checkSetup() {
   const r = await api("/api/setup/status");
   if (r.ok && r.data) { S.setup = r.data; if (!r.data.done && !DEMO) openWizard(); }
 }
@@ -128,7 +127,7 @@ async function pullModel() {
 }
 function startMicTest() { S.micTest = ""; send({ type: "mic_test", on: true }); send({ type: "wake" }); renderWizard(); }
 function runTestTurn() { S.turnMs = null; S.turnBase = S.latencies.length ? S.latencies[S.latencies.length - 1].ts : 0; send({ type: "wake" }); send({ type: "text", text: "Say hello in one short sentence." }); }
-(function () {   /* a latency event after "Say hello" completes step 9; a mic_test event completes step 6 */
+(function () {
   const prev = window.onEvent || onEvent;
   window.onEvent = onEvent = function (e) {
     if (e.type === "latency" && S.wizard && S.wstep === 8 && S.turnBase !== undefined) S.turnMs = e.total_ms;

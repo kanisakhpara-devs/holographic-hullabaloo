@@ -1,4 +1,3 @@
-// Motor: 20 kHz PWM on PIN_MOTOR_PWM. Soft start, PI speed loop using rev_us reported by the rotor, hard PWM cap so the 775 can never exceed about 28 rev/s. Stops if the rotor goes silent.
 #pragma once
 #include <Arduino.h>
 void motor_begin();

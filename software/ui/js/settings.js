@@ -1,9 +1,6 @@
 "use strict";
-/* Settings page. Every one of the 39 settings keys has a control carrying data-k="<key>".
-   Controls send {type:"settings", patch:{key:value}} over the WebSocket; the backend validates and
-   answers with the full settings (or an error event), so the UI always ends up showing the truth. */
 const CATS = ["Persona", "Answers", "Voice & wake", "Routines", "Audio", "Emotions", "Privacy", "Appearance", "Device", "Health", "System", "Developer", "About"];
-const H = {   /* one line helper text per key (the backend schema text wins when it is loaded) */
+const H = {
   persona: "Who Hullabaloo is. Files live in the personas folder.", custom_persona_text: "Your own persona, used when the persona is 'custom'. Max 1200 characters.",
   content: "The device itself always starts in PG. Unfiltered is only ever set here and resets on restart or reconnect.",
   privacy_mode: "Debug keeps transcripts 24 hours. Faire keeps only names and facts.",
@@ -33,7 +30,6 @@ const FMT = {
   f1: v => (+v).toFixed(1), vol: v => v + "%", scale: v => Math.round(v * 100) + "%", gain: v => (+v).toFixed(1) + "x"
 };
 
-/* ---------- control builders ---------- */
 function row(label, k, ctrl, extra) { return `<div class="set"><div>${label}<small>${esc(hlp(k))}${reloadNote(k)}${extra || ""}</small></div>${ctrl}</div>`; }
 function wrow(label, k, ctrl, extra) { return `<div class="wide"><div>${label}<small>${esc(hlp(k))}${reloadNote(k)}</small></div>${ctrl}${extra || ""}</div>`; }
 function tog(k) { return `<button class="sw ${sv(k) ? "on" : ""}" role="switch" aria-checked="${!!sv(k)}" aria-label="${esc(k)}" data-k="${k}" data-fk="${k}" style="border:0;padding:0" onclick="setS({${k}:${!sv(k)}})"></button>`; }
@@ -69,7 +65,6 @@ function recordKey(k, btn) {
 }
 const chip = (txt2, cls) => `<span class="chipm ${cls || ""}">${esc(txt2)}</span>`;
 
-/* ---------- page ---------- */
 function renderSettings(L, P) {
   L.innerHTML = `<div class="card" id="usage"><div class="lbl">Settings</div><div class="inner hide"></div>
    <div id="cats" style="position:absolute" role="tablist">${CATS.map(c => `<button class="cat ${S.cat === c ? "on" : ""}" role="tab" aria-selected="${S.cat === c}" data-cat="${esc(c)}" onclick="pickCat(this.dataset.cat)">${esc(c)}</button>`).join("")}</div></div>` + navBtns();
@@ -100,7 +95,7 @@ async function pollDevice(first) {
   if (first) { const sp = await api("/api/devices/serial"); if (sp.ok && sp.data) S.ports = sp.data.ports || []; }
   paintDevice();
 }
-function paintDevice() {     /* update the live parts in place (no full rebuild, keeps focus) */
+function paintDevice() {
   const pk = $("#pk"); if (pk) pk.innerHTML = packetLines();
   const lt = $("#lat"); if (lt) lt.innerHTML = latencyRows();
   const cn = $("#counters"); if (cn) cn.innerHTML = counterChips();
@@ -128,7 +123,6 @@ function settingsBody() {
   }
 }
 
-/* ---------- Persona ---------- */
 function pagePersona() {
   const names = S.personas.length ? S.personas : ["smug_sarcastic", "grumpy_wizard", "hype_buddy", "custom"];
   return row("Your name", "owner_name", txt("owner_name", 220))
@@ -152,7 +146,6 @@ async function savePersona(name) {
   else toast("Could not save: " + ((r.data && r.data.detail) || r.status));
 }
 
-/* ---------- Answers ---------- */
 function pageAnswers() {
   return row("Reply length", "reply_length", seg("reply_length", [["short", "Short"], ["normal", "Normal"], ["long", "Long"]]))
     + row("Sarcasm", "sarcasm_level", rng("sarcasm_level", 0, 3, 1, "int"))
@@ -169,7 +162,6 @@ async function showPrompt() {
   refresh();
 }
 
-/* ---------- Voice & wake ---------- */
 function pageVoice() {
   return row("Wake when someone is near", "proximity_wake", tog("proximity_wake"))
     + row("Microphone", "mic_mode", sel("mic_mode", [["off", "Off"], ["hotkey", "Hotkey only"], ["wake", "Hotkey + wake word"]]), " Also on Home.")
@@ -181,7 +173,6 @@ function pageVoice() {
     + row("Go to sleep after", "idle_timeout_s", rng("idle_timeout_s", 5, 300, 5, "sec"));
 }
 
-/* ---------- Audio ---------- */
 function devOpts(list) { const seen = new Set(); const o = [["", "System default"]]; list.forEach(d => { if (!seen.has(d.name)) { seen.add(d.name); o.push([d.name, d.name]); } }); return o; }
 function pageAudio() {
   const ins = devOpts(S.audio.inputs || []), outs = devOpts(S.audio.outputs || []);
@@ -205,7 +196,6 @@ function pageAudio() {
 async function testSound() { const r = await api("/api/tts/preview", { method: "POST", body: { emotion: "neutral", text: "Sound check. One, two, three." } }); if (!r.ok || !r.data.ok) toast("Not now, it is busy"); }
 async function calibrate() { const r = await api("/api/audio/calibrate", { method: "POST" }); if (!r.ok || !r.data.ok) toast("Not now, it is busy"); }
 
-/* ---------- Emotions ---------- */
 const SAMPLE = {
   neutral: "Well, here we are.", happy: "Oh, that is actually great news.", smug: "Of course I knew that already.", angry: "That is the third time you asked.",
   surprised: "Wait, you actually did it?", sad: "I suppose nobody asked how I feel.", confused: "Hm, that does not add up.", sleepy: "Five more minutes, please.",
@@ -245,7 +235,6 @@ function stateFace(s, e) {
   setS({ emotion_map: Object.assign({}, S.emap.state_faces) });
 }
 
-/* ---------- Privacy ---------- */
 function pagePrivacy() {
   const h = S.tinfo && S.tinfo.hours_left, faire = sv("privacy_mode") === "faire";
   const people = S.mem.people || [], facts = S.mem.facts || [];
@@ -259,7 +248,6 @@ function pagePrivacy() {
       <div class="wact"><button class="pill danger" id="forget2" onclick="forgetAll()">Forget everything</button><button class="pill" id="expmem2" onclick="exportMemory()">Export memory</button></div></div>`;
 }
 
-/* ---------- Device ---------- */
 const simKind = () => (S.device && S.device.kind) ? S.device.kind === "sim" : sv("device_mode") === "sim";
 function linkHtml() {
   const d = S.device || {}, up = S.connected;
@@ -316,7 +304,6 @@ function pageDevice() {
    <div class="note">Simulator buttons, self test, packet log, counters, latency and VRAM are in Developer.</div>`;
 }
 
-/* ---------- Developer: everything for debugging, in one place ---------- */
 function pageDeveloper() {
   return `<h3>Device</h3>
    <div class="set"><div>Link<small>Live.</small></div><div id="linkstate">${linkHtml()}</div></div>
@@ -335,7 +322,6 @@ function pageDeveloper() {
    <div class="set"><div>Diagnostics<small>A zip with logs, settings and device numbers. No transcripts, memory or facts.</small></div><button class="pill" id="expdiag2" onclick="downloadApi('/api/diagnostics.zip','hullabaloo_diagnostics.zip')">Export zip</button></div>`;
 }
 
-/* ---------- Appearance ---------- */
 function pageAppearance() {
   return row("Theme", "ui_theme", seg("ui_theme", [["classic", "Classic"], ["glass", "Liquid glass"]]))
     + row("Interface size", "ui_scale", rng("ui_scale", 0.8, 1.5, 0.05, "scale"))
@@ -346,7 +332,6 @@ async function refreshPorts() { const r = await api("/api/devices/serial"); if (
 async function runSelftest() { const r = await api("/api/device/selftest", { method: "POST" }); if (!r.ok) toast("Self test refused: " + ((r.data && r.data.reason) || r.status)); }
 async function testEmotion() { const r = await api("/api/device/test_emotion", { method: "POST", body: { emotion: $("#testemo").value } }); if (!r.ok) toast("Device not connected"); }
 
-/* ---------- System ---------- */
 function pageSystem() {
   const tz = ["Asia/Kolkata", "UTC", "America/New_York", "Europe/London", "Asia/Shanghai", "Asia/Dubai"];
   return `<h3>Models</h3>${modelChips()}
@@ -363,7 +348,6 @@ function pageSystem() {
    <div class="set"><div>First run setup<small>Check the GPU, Ollama, models, mic, speaker and device again.</small></div><button class="pill" id="runwiz" onclick="openWizard()">Run setup</button></div>`;
 }
 
-/* ---------- About ---------- */
 const LICENSES = [
   ["Kokoro TTS (model and library)", "Apache License 2.0"], ["faster-whisper and CTranslate2", "MIT License"], ["OpenAI Whisper model weights", "MIT License"],
   ["Gemma 3 (Google, run through Ollama)", "Gemma Terms of Use"], ["Ollama", "MIT License"], ["silero-vad", "MIT License"],

@@ -1,13 +1,6 @@
-"""Streaming emotion-tag parser, sentence splitter and TTS text normalizer.
-
-TagStream consumes LLM tokens as they arrive and yields (emotion, sentence)
-pairs as soon as each sentence is complete, so TTS can start on sentence 1
-while the model is still writing sentence 2.
-"""
 import re
 from .emotions import EMOTIONS, TAGS
 
-# Off-list tags the model likes to invent, mapped to the closest of the 12.
 SYNONYMS = {
     "amused": "smug", "smirk": "smug", "smirking": "smug", "sarcastic": "smug", "sarcasm": "smug",
     "excited": "happy", "joyful": "happy", "cheerful": "happy", "glad": "happy",
@@ -23,17 +16,15 @@ SYNONYMS = {
     "calm": "neutral",
 }
 
-MAX_TAG_LEN = 30          # longer bracket content is never a tag, just removed
-MIN_SENTENCE = 12         # shorter sentences merge with the next one
-MAX_SENTENCE = 220        # hard split at a comma beyond this
+MAX_TAG_LEN = 30
+MIN_SENTENCE = 12
+MAX_SENTENCE = 220
 
 ABBREV = {"mr", "mrs", "ms", "dr", "st", "vs", "etc", "jr", "sr", "prof", "e.g", "i.e", "eg", "ie", "approx"}
 
 FALLBACK = ("confused", "I had something clever to say and then I didn't.")
 
-
 def normalize_tag(tag: str):
-    """'[ Smug ]' -> 'smug'. Returns None for tags we cannot place."""
     t = re.sub(r"\s+", " ", tag.strip().lower())
     if t in TAGS:
         return t
@@ -46,16 +37,12 @@ def normalize_tag(tag: str):
         return t2
     return SYNONYMS.get(t2)
 
-
-# ---------------------------------------------------------------- normalizer
 _ROLE = re.compile(r"^\s*(hullabaloo|assistant|ai|bot|model|user|human)\s*:\s*", re.I)
 _PAREN = re.compile(r"\([^()]*\)")
 _STAR = re.compile(r"\*{1,2}([^*]{1,40})\*{1,2}")
 _ACTIONS = re.compile(r"\b(sigh|laugh|chuckl|giggl|roll|smirk|yawn|grin|shrug|cough|gasp|wink|nod|paus|snort|groan|scoff|clear|stretch|blink|squint|twirl|stroke|adjust)", re.I)
 
-
 def _star(m):
-    """*sighs* is a stage direction (removed); *really* is emphasis (word kept)."""
     inner = m.group(1).strip()
     if len(inner.split()) <= 4 and _ACTIONS.search(inner):
         return " "
@@ -76,23 +63,20 @@ _UNITS = {"km": "kilometers", "kg": "kilograms", "cm": "centimeters", "mm": "mil
 _UNIT_RE = re.compile(r"(\d+(?:\.\d+)?)\s?(km/h|kmh|mph|km|kg|cm|mm|ml|mah|ghz|mhz|gb|mb|tb|hrs|hr|min|ms|fps)\b", re.I)
 _SYM = [("%", " percent"), ("&", " and "), ("+", " plus "), ("=", " equals "), ("@", " at "), ("#", " number ")]
 
-
 _TYPOGRAPHY = str.maketrans({"\u2018": "'", "\u2019": "'", "\u201c": '"', "\u201d": '"', "\u2026": "..."})
 
-
 def clean_for_tts(s: str) -> str:
-    """Make one sentence safe to speak: no tags, markup, emojis, stage directions or symbols."""
     s = s.translate(_TYPOGRAPHY)
-    s = re.sub(r"\[[^\]]*\]?", " ", s)                     # any leftover bracket
+    s = re.sub(r"\[[^\]]*\]?", " ", s)
     s = _ROLE.sub("", s)
     s = _PAREN.sub(" ", s)
     s = re.sub(r"[()]", " ", s)
     s = _STAR.sub(_star, s)
     s = re.sub(r"[*_`~>|]+", " ", s)
-    s = re.sub(r"^\s*#+\s*", "", s)                         # markdown heading
-    s = re.sub(r"^\s*(?:[-•]|\d+[.)])\s+", "", s)       # list bullet / "1." at line start
+    s = re.sub(r"^\s*#+\s*", "", s)
+    s = re.sub(r"^\s*(?:[-•]|\d+[.)])\s+", "", s)
     s = _EMOJI.sub(" ", s)
-    s = s.replace("\u2014", ", ").replace("\u2013", ", ")    # dashes become pauses
+    s = s.replace("\u2014", ", ").replace("\u2013", ", ")
     s = re.sub(r"\s+-\s+", ", ", s)
     for rx, rep in _ABBR_EXP:
         s = rx.sub(rep, s)
@@ -111,11 +95,7 @@ def clean_for_tts(s: str) -> str:
         return ""
     return s
 
-
-# ---------------------------------------------------------------- splitter
 def _is_boundary(text: str, i: int) -> bool:
-    """text[i] is . ! or ?, and the character after it (and any closing quotes) is whitespace.
-    Not a boundary for ellipses or known abbreviations."""
     c = text[i]
     if c == ".":
         if i > 0 and text[i - 1] == ".":
@@ -127,16 +107,12 @@ def _is_boundary(text: str, i: int) -> bool:
             return False
     return True
 
-
 def split_sentences(text: str):
-    """Non-streaming helper (used for tests and summaries)."""
     ts = TagStream()
     out = ts.feed(text) + ts.flush()
     return [s for _, s in out]
 
-
 def _hard_split(s: str):
-    """Split a run-on longer than MAX_SENTENCE at the last comma (or space) before the limit."""
     parts = []
     while len(s) > MAX_SENTENCE:
         cut = s.rfind(",", 0, MAX_SENTENCE)
@@ -150,25 +126,17 @@ def _hard_split(s: str):
         parts.append(s)
     return parts
 
-
-# ---------------------------------------------------------------- the stream
 class TagStream:
-    """feed(token) -> list of ready (emotion, sentence); flush(truncated) -> the rest.
-
-    Sentences are cleaned for TTS. A sentence's emotion is the last valid tag before it,
-    else the previous sentence's emotion, else neutral.
-    """
 
     def __init__(self):
-        self.buf = ""            # raw text not yet consumed
-        self.cur = ""            # current sentence text (raw, uncleaned)
-        self.emotion = "neutral" # emotion that applies to self.cur
-        self.cur_emotion = None  # emotion fixed when self.cur got its first char
+        self.buf = ""
+        self.cur = ""
+        self.emotion = "neutral"
+        self.cur_emotion = None
         self.saw_tag = False
-        self.held = None         # short sentence waiting to merge: (emotion, text)
+        self.held = None
         self.emitted = 0
 
-    # -- internals
     def _close(self, out):
         raw = self.cur
         self.cur = ""
@@ -204,7 +172,6 @@ class TagStream:
             b = self.buf
             lb = b.find("[")
             stop = lb if lb >= 0 else len(b)
-            # scan plain text up to the next "[" for sentence boundaries
             i = 0
             consumed = False
             while i < stop:
@@ -221,7 +188,6 @@ class TagStream:
                     while j + 1 < len(b) and b[j + 1] in ".!?\"')”’":
                         j += 1
                     if j + 1 >= len(b) and not final:
-                        # punctuation at the very end: wait for the next token to decide
                         self._add_text(b[:i])
                         self.buf = b[i:]
                         return out
@@ -243,27 +209,25 @@ class TagStream:
                 if len(self.cur) > MAX_SENTENCE + 40:
                     self._close(out)
                 break
-            # there is a "[" at lb
             self._add_text(b[:lb])
             rest = b[lb:]
             rb = rest.find("]")
             if rb < 0:
                 if len(rest) > MAX_TAG_LEN + 2 or final:
-                    self.buf = rest[1:]           # not a tag: drop the bracket and keep going
+                    self.buf = rest[1:]
                     continue
-                self.buf = rest                   # tag split across tokens: wait
+                self.buf = rest
                 return out
             inner = rest[1:rb]
             self.buf = rest[rb + 1:]
             if len(inner) > MAX_TAG_LEN:
-                continue                          # long bracket text: removed, never spoken
+                continue
             emo = normalize_tag(inner)
             if self.cur.strip():
-                self._close(out)                  # a tag always starts a new sentence
+                self._close(out)
             if emo:
                 self.saw_tag = True
                 self.emotion = emo
-            # unknown tag: keep the current emotion (inherit)
         return out
 
     def flush(self, truncated: bool = False):
@@ -272,7 +236,7 @@ class TagStream:
             tail = self.cur.strip()
             complete = bool(re.search(r"[.!?][\"')”’]*$", tail))
             if truncated and not complete and (self.emitted or self.held):
-                self.cur, self.cur_emotion = "", None     # num_predict cut it mid sentence: drop the fragment
+                self.cur, self.cur_emotion = "", None
             else:
                 self._close(out)
         if self.held:

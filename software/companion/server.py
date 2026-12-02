@@ -1,12 +1,3 @@
-"""FastAPI server. The UI talks to this over one WebSocket (/ws) plus REST routes.
-
-Security: binds to 127.0.0.1 only. When a launch token is set (Tauri always sets one),
-every /api call needs header `X-Token: <token>` and the WebSocket needs `?token=<token>`.
-CORS allows only the Tauri webview origins and localhost, never a wildcard.
-
-Run (mock models, simulated device):   python -m companion.server --mock
-Run (real models):                     python -m companion.server --port 8765 --token abc
-"""
 import argparse, asyncio, io, json, logging, os, secrets, time, zipfile
 from contextlib import asynccontextmanager
 from logging.handlers import RotatingFileHandler
@@ -27,7 +18,6 @@ log = logging.getLogger("hullabaloo.server")
 ALLOWED_ORIGINS = ["tauri://localhost", "http://tauri.localhost", "https://tauri.localhost",
                    "http://127.0.0.1", "http://localhost"]
 
-
 def setup_logging(log_dir, level="info"):
     os.makedirs(log_dir, exist_ok=True)
     root = logging.getLogger("hullabaloo")
@@ -39,12 +29,9 @@ def setup_logging(log_dir, level="info"):
         root.addHandler(h)
     return os.path.join(log_dir, "backend.log")
 
-
 def create_app(stt, llm, tts, device, db="companion.db", realtime=1.0, token=None, audio=None,
                data_dir=None, on_ready=None, extract_facts=True, device_factory=None,
                ui_dir=None, dev=False) -> FastAPI:
-    """on_ready(engine, app_state) is called inside the loop after the engine exists
-    (the real runtime uses it to start the mic and register setting hooks)."""
     clients = set()
     state = {"log_path": None}
 
@@ -79,9 +66,9 @@ def create_app(stt, llm, tts, device, db="companion.db", realtime=1.0, token=Non
             if {"device_mode", "serial_port"} & set(applied):
                 mode, port = eng.settings["device_mode"], eng.settings["serial_port"]
                 if mode == "sim" and isinstance(eng.dev, SimDevice):
-                    return                                 # nothing to switch
+                    return
                 if mode == "serial" and isinstance(eng.dev, SerialDevice) and "device_mode" not in applied:
-                    eng.dev.set_port(port)                 # only the port changed: reopen, keep the object
+                    eng.dev.set_port(port)
                 else:
                     try:
                         eng.swap_device(make_device(mode, port, eng.settings["device_brightness_cap"]))
@@ -118,7 +105,6 @@ def create_app(stt, llm, tts, device, db="companion.db", realtime=1.0, token=Non
     def E() -> Engine:
         return state["engine"]
 
-    # ---- status / usage / transcript
     @app.get("/api/snapshot")
     def snapshot():
         return E().snapshot()
@@ -144,7 +130,6 @@ def create_app(stt, llm, tts, device, db="companion.db", realtime=1.0, token=Non
         E().mem.wipe_transcripts()
         return {"ok": True}
 
-    # ---- memory manager
     @app.get("/api/memory")
     def memory():
         m = E().mem
@@ -182,7 +167,6 @@ def create_app(stt, llm, tts, device, db="companion.db", realtime=1.0, token=Non
         return Response(data, media_type="application/json",
                         headers={"Content-Disposition": "attachment; filename=hullabaloo_memory.json"})
 
-    # ---- settings
     @app.get("/api/settings")
     def get_settings():
         e = E()
@@ -195,7 +179,6 @@ def create_app(stt, llm, tts, device, db="companion.db", realtime=1.0, token=Non
         body = {"settings": dict(E().settings), "errors": errors}
         return JSONResponse(body, status_code=422 if errors else 200)
 
-    # ---- personas, speech map, preview
     @app.get("/api/personas")
     def personas():
         p = E().personas
@@ -239,7 +222,6 @@ def create_app(stt, llm, tts, device, db="companion.db", realtime=1.0, token=Non
         ok = await E().preview(text, emo)
         return {"ok": ok}
 
-    # ---- devices, health, logs
     @app.get("/api/devices/audio")
     def audio_devices():
         try:
@@ -317,7 +299,6 @@ def create_app(stt, llm, tts, device, db="companion.db", realtime=1.0, token=Non
 
     @app.post("/api/wakeword/folder")
     def wakeword_folder():
-        """Open the folder a custom wake word model goes in (Windows Explorer)."""
         from .paths import p as data_path
         d = data_path("wakeword")
         os.makedirs(d, exist_ok=True)
@@ -362,7 +343,6 @@ def create_app(stt, llm, tts, device, db="companion.db", realtime=1.0, token=Non
         E().dev.reconnect()
         return {"ok": True}
 
-    # ---- prompt viewer, audio calibration, diagnostics bundle
     @app.get("/api/prompt")
     def prompt():
         return {"prompt": E().system_prompt(), "options": E().llm_options()}
@@ -373,7 +353,6 @@ def create_app(stt, llm, tts, device, db="companion.db", realtime=1.0, token=Non
 
     @app.get("/api/diagnostics.zip")
     async def diagnostics_zip():
-        """Logs + settings + health numbers. Never the database, so no transcripts, memory or facts."""
         e = E()
         buf = io.BytesIO()
         with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
@@ -390,7 +369,6 @@ def create_app(stt, llm, tts, device, db="companion.db", realtime=1.0, token=Non
         return Response(buf.getvalue(), media_type="application/zip",
                         headers={"Content-Disposition": "attachment; filename=hullabaloo_diagnostics.zip"})
 
-    # ---- first-run wizard
     @app.get("/api/setup/status")
     async def setup_status():
         e = E()
@@ -477,11 +455,8 @@ def create_app(stt, llm, tts, device, db="companion.db", realtime=1.0, token=Non
             raise HTTPException(400, "body must be a JSON object")
         return d
 
-    # ---- websocket
     @app.websocket("/ws")
     async def ws(sock: WebSocket):
-        # browsers don't apply CORS to WebSockets, so any open web page could reach this
-        # socket; refuse every origin except our own page (localhost) and the Tauri shell
         origin = sock.headers.get("origin")
         if origin and not origin_ok(origin):
             await sock.close(code=4403)
@@ -498,7 +473,7 @@ def create_app(stt, llm, tts, device, db="companion.db", realtime=1.0, token=Non
                 msg = await sock.receive()
                 if msg.get("type") == "websocket.disconnect":
                     break
-                if msg.get("bytes") is not None:     # raw utterance audio (PCM16 16k mono)
+                if msg.get("bytes") is not None:
                     asyncio.create_task(eng.on_audio(msg["bytes"]))
                     continue
                 try:
@@ -519,7 +494,7 @@ def create_app(stt, llm, tts, device, db="companion.db", realtime=1.0, token=Non
                 elif t == "mic_test":
                     eng.mic_test = bool(d.get("on"))
                     if state.get("mic") and state["mic"].on_ptt_change:
-                        state["mic"].on_ptt_change()      # open the mic for the test, close after
+                        state["mic"].on_ptt_change()
                 elif t == "settings":
                     errors = eng.set_settings(d.get("patch", {}), from_ui=True)
                     if errors:
@@ -536,7 +511,6 @@ def create_app(stt, llm, tts, device, db="companion.db", realtime=1.0, token=Non
         finally:
             clients.discard(sock)
 
-    # ---- Shut down button: unload the model from the GPU, kill the old app, stop the dev runner and this backend
     @app.post("/api/shutdown")
     async def shutdown(request: Request):
         if request.headers.get("origin") and not origin_ok(request.headers["origin"]):
@@ -547,10 +521,10 @@ def create_app(stt, llm, tts, device, db="companion.db", realtime=1.0, token=Non
         from . import power
         eng = state["engine"]
         try:
-            eng.button()                                   # stop talking right now
+            eng.button()
         except Exception:
             pass
-        for c in state.get("closers", []):                 # mic off
+        for c in state.get("closers", []):
             try:
                 c()
             except Exception:
@@ -560,7 +534,6 @@ def create_app(stt, llm, tts, device, db="companion.db", realtime=1.0, token=Non
             power.stop_self_and_runner()
         return {"ok": True, **res}
 
-    # ---- push-to-talk from the dev runner's global hotkey (the browser only sees keys when focused)
     @app.post("/api/ptt")
     async def ptt(request: Request):
         if request.headers.get("origin") and not origin_ok(request.headers["origin"]):
@@ -574,7 +547,6 @@ def create_app(stt, llm, tts, device, db="companion.db", realtime=1.0, token=Non
     if dev and ui_dir:
         @app.get("/api/dev/stamp")
         async def dev_stamp():
-            """newest mtime of any UI file: the page polls this and reloads itself on change"""
             newest = 0.0
             for root, _, files in os.walk(ui_dir):
                 for f in files:
@@ -590,25 +562,20 @@ def create_app(stt, llm, tts, device, db="companion.db", realtime=1.0, token=Non
         class NoCache(StaticFiles):
             async def get_response(self, path, scope):
                 r = await super().get_response(path, scope)
-                r.headers["Cache-Control"] = "no-store"     # edits show up on a plain reload
+                r.headers["Cache-Control"] = "no-store"
                 return r
         app.mount("/", NoCache(directory=ui_dir, html=True), name="ui")
 
     app.state.hh = state
     return app
 
-
 import re as _re
 _ORIGIN_RE = _re.compile(r"^(https?://(127\.0\.0\.1|localhost)(:\d+)?|tauri://localhost|https?://tauri\.localhost)$")
-
 
 def origin_ok(origin):
     return bool(_ORIGIN_RE.match(origin or ""))
 
-
-# ---------------------------------------------------------------- real runtime
 def real_runtime(data_dir, mock=False):
-    """Build adapters from saved settings and return (stt, llm, tts, audio, on_ready)."""
     from .memory import Memory as _M
     from .settings import Settings
     s = Settings(_M(os.path.join(data_dir, "companion.db")))
@@ -648,8 +615,6 @@ def real_runtime(data_dir, mock=False):
             eng.emit({"type": "wake_status", **eng.wake_status})
 
         def ensure_wake():
-            """Build the wake word model when wake mode is on. The first time this downloads a few MB,
-            so it runs in a thread and reports progress through wake_status."""
             if eng.settings["mic_mode"] != "wake":
                 return
             if pipe.wake:
@@ -702,7 +667,6 @@ def real_runtime(data_dir, mock=False):
                 eng.emit({"type": "error", "where": "mic", "message": str(ex)})
 
         def sync_mic(ptt_held=None):
-            """The OS mic is open only in wake mode, or while push-to-talk is held."""
             held = pipe._ptt if ptt_held is None else ptt_held
             want = (eng.settings["mic_mode"] == "wake" or (held and eng.settings["mic_mode"] != "off")
                     or getattr(eng, "mic_test", False))
@@ -716,7 +680,6 @@ def real_runtime(data_dir, mock=False):
         sync_mic(False)
 
         def sync_music():
-            """Music reactions: a loopback listener runs only while the setting is on."""
             from .music import MusicListener
             if eng.settings["music_react"]:
                 if not state.get("music"):
@@ -761,10 +724,9 @@ def real_runtime(data_dir, mock=False):
         eng.setting_hooks.append(hook)
         state.setdefault("closers", []).append(lambda: state.get("mic_stream") and state["mic_stream"].close())
         if hasattr(eng.llm, "warm"):
-            asyncio.ensure_future(eng._safe_warm())     # first token fast: load the model now
+            asyncio.ensure_future(eng._safe_warm())
 
     return stt, llm, tts, audio, on_ready
-
 
 def main(argv=None):
     import uvicorn
@@ -791,7 +753,7 @@ def main(argv=None):
         from .memory import Memory as _M0
         from .settings import Settings as _S0
         s0 = _S0(_M0(os.path.join(dd, "companion.db")), os.path.join(dd, "settings.json"))
-        if s0["device_mode"] == "sim":                 # he chose: dev server defaults to the real device
+        if s0["device_mode"] == "sim":
             s0.update_from({"device_mode": "serial"})
             log.info("dev mode: switched saved device_mode sim -> serial")
     stt, llm, tts, audio, on_ready = real_runtime(dd, mock=a.mock)
@@ -801,7 +763,7 @@ def main(argv=None):
     if a.serial:
         dev = SerialDevice(a.serial, brightness_cap=saved["device_brightness_cap"])
     elif a.mock:
-        dev = SimDevice()                  # --mock is the no-hardware developer mode
+        dev = SimDevice()
     elif saved["device_mode"] == "serial":
         dev = SerialDevice(saved["serial_port"], brightness_cap=saved["device_brightness_cap"])
     else:
@@ -811,7 +773,6 @@ def main(argv=None):
     app.state.hh["log_path"] = log_path
     log.info("backend %s listening on http://localhost:%s (dev=%s)", VERSION, a.port, a.dev)
     uvicorn.run(app, host="127.0.0.1", port=a.port, log_level="warning", log_config=None)
-
 
 if __name__ == "__main__":
     main()

@@ -1,9 +1,3 @@
-"""Speaker output and microphone input with sounddevice (PortAudio).
-
-Devices are stored by name plus index; if the saved one is gone (Windows renames and
-renumbers devices) we fall back to the system default. The default speaker is any
-output whose name contains "Hullabaloo" (the base ESP32 as a USB sound card).
-"""
 import logging, threading
 import numpy as np
 from .adapters.base import AudioOut
@@ -12,24 +6,19 @@ log = logging.getLogger("hullabaloo.audio")
 
 MIC_RATE = 16000
 FRAME_MS = 30
-FRAME_SAMPLES = MIC_RATE * FRAME_MS // 1000      # 480
-
+FRAME_SAMPLES = MIC_RATE * FRAME_MS // 1000
 
 def resample(x: np.ndarray, sr_in: int, sr_out: int) -> np.ndarray:
-    """Linear resample of float32 mono. Plenty for speech; no scipy needed."""
     if sr_in == sr_out or len(x) == 0:
         return x
     n = int(round(len(x) * sr_out / sr_in))
     return np.interp(np.linspace(0, len(x) - 1, n), np.arange(len(x)), x).astype(np.float32)
 
-
 def _sd():
     import sounddevice as sd
     return sd
 
-
 def list_devices():
-    """{'inputs': [...], 'outputs': [...]} with name, index, default flag, sample rate."""
     sd = _sd()
     devs = sd.query_devices()
     di, do = sd.default.device if isinstance(sd.default.device, (list, tuple)) else (None, None)
@@ -43,9 +32,7 @@ def list_devices():
             out["outputs"].append({**e, "default": i == do})
     return out
 
-
 def resolve_device(saved, kind="output"):
-    """saved: '' (default), 'name' or 'name|index'. Returns a PortAudio index or None (default)."""
     try:
         devs = list_devices()[kind + "s"]
     except Exception:
@@ -67,9 +54,7 @@ def resolve_device(saved, kind="output"):
     log.warning("%s device %r not found, using default", kind, saved)
     return None
 
-
 class SoundDeviceOut(AudioOut):
-    """Callback stream with a sample buffer. play() appends, stop() empties the buffer at once."""
 
     def __init__(self, device="", volume=100, mute=False):
         self.volume, self.mute = volume, mute
@@ -125,9 +110,7 @@ class SoundDeviceOut(AudioOut):
         if self.stream:
             self.stream.close()
 
-
 class MicIn:
-    """16 kHz mono int16, 30 ms frames, delivered to on_frame(bytes) on the PortAudio thread."""
 
     def __init__(self, on_frame, device="", gain=1.0):
         self.on_frame, self.gain = on_frame, gain

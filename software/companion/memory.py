@@ -1,14 +1,6 @@
-"""SQLite memory: people's names, facts told to it, last-conversation summary,
-plus optional debug transcripts with auto-delete.
-
-Modes (settings.privacy_mode):
-  "faire"  -> keep only names + facts. No transcripts, no summary.
-  "debug"  -> also keep transcripts, auto-deleted after TRANSCRIPT_TTL_H hours.
-"""
 import sqlite3, time, threading
 
 TRANSCRIPT_TTL_H = 24
-
 
 class Memory:
     def __init__(self, path="companion.db"):
@@ -24,13 +16,12 @@ class Memory:
             CREATE TABLE IF NOT EXISTS settings(k TEXT PRIMARY KEY, v TEXT);
             """)
             cols = [r[1] for r in self.db.execute("PRAGMA table_info(facts)")]
-            if "slot" not in cols:                  # upgrade older databases in place
+            if "slot" not in cols:
                 self.db.execute("ALTER TABLE facts ADD COLUMN slot TEXT")
             if "secs" not in [r[1] for r in self.db.execute("PRAGMA table_info(usage)")]:
                 self.db.execute("ALTER TABLE usage ADD COLUMN secs REAL DEFAULT 0")
             self.db.commit()
 
-    # --- people / facts
     def seen(self, name):
         now = time.time()
         with self.lock:
@@ -39,8 +30,6 @@ class Memory:
             self.db.commit()
 
     def add_fact(self, person, fact, slot=None):
-        """Same person + same slot: the newer fact REPLACES the older one. Returns the replaced fact text
-        (or None). Without a slot, exact duplicates are skipped."""
         replaced = None
         with self.lock:
             if slot:
@@ -55,7 +44,6 @@ class Memory:
         return replaced
 
     def forget_matching(self, match, person=None):
-        """Delete every fact for which match(fact_text) is true. Returns the deleted facts."""
         with self.lock:
             q, a = "SELECT id,person,fact FROM facts", ()
             if person:
@@ -94,7 +82,6 @@ class Memory:
                     self.db.execute("SELECT id,person,fact,ts FROM facts ORDER BY ts DESC LIMIT ?", (limit,))]
 
     def delete_person(self, name):
-        """Removes the person and every fact attributed to them."""
         with self.lock:
             n = self.db.execute("DELETE FROM people WHERE name=?", (name,)).rowcount
             n += self.db.execute("DELETE FROM facts WHERE person=?", (name,)).rowcount
@@ -116,7 +103,6 @@ class Memory:
     def export_memory(self):
         return {"people": self.people_full(), "facts": self.facts_full(), "summary": self.summary()}
 
-    # --- summary
     def set_summary(self, text):
         with self.lock:
             self.db.execute("INSERT INTO summary VALUES(1,?,?) ON CONFLICT(id) DO UPDATE SET text=?,ts=?",
@@ -128,7 +114,6 @@ class Memory:
             r = self.db.execute("SELECT text FROM summary WHERE id=1").fetchone()
         return r[0] if r else ""
 
-    # --- transcript (debug only)
     def log(self, role, text, emotion="", mode="debug"):
         if mode != "debug":
             return
@@ -143,7 +128,6 @@ class Memory:
                                    (limit,)).fetchall()[::-1]
 
     def retention_hours_left(self, now=None):
-        """Hours until the oldest saved transcript line is deleted (None if no transcript)."""
         with self.lock:
             r = self.db.execute("SELECT MIN(ts) FROM transcript").fetchone()
         if not r or r[0] is None:
@@ -163,15 +147,12 @@ class Memory:
             self.db.commit()
 
     def enter_faire_mode(self):
-        """Switching to Faire mode: drop transcripts + summary immediately."""
         self.wipe_transcripts()
         with self.lock:
             self.db.execute("DELETE FROM summary")
             self.db.commit()
 
-    # --- usage (timestamps only, kept in every privacy mode; no content)
     def log_usage(self, secs=0.0):
-        """One row per turn. Returns the row id so the turn's length can be filled in when it ends."""
         with self.lock:
             cur = self.db.execute("INSERT INTO usage(ts,secs) VALUES(?,?)", (time.time(), float(secs)))
             self.db.commit()
@@ -183,8 +164,6 @@ class Memory:
             self.db.commit()
 
     def daily(self, days=7, now=None):
-        """Last `days` local calendar days, oldest first: [{date, weekday, minutes, turns}].
-        minutes = your speech + its speech, from the stored per-turn lengths."""
         import datetime as _dt
         now = now or time.time()
         today = _dt.date.fromtimestamp(now)
@@ -202,7 +181,6 @@ class Memory:
                 for d, v in sorted(out.items())]
 
     def usage(self, days=7, now=None):
-        """Returns (cumulative [(day_index, total)], hours[24]) for the last `days` days."""
         now = now or time.time()
         start = now - days * 86400
         with self.lock:
@@ -218,7 +196,6 @@ class Memory:
             cum.append(tot)
         return cum, hours
 
-    # --- settings
     def get(self, k, default=None):
         with self.lock:
             r = self.db.execute("SELECT v FROM settings WHERE k=?", (k,)).fetchone()

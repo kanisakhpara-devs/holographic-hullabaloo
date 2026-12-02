@@ -5,7 +5,6 @@ from companion.server import create_app
 from companion.adapters.mock import MockSTT, MockLLM, MockTTS
 from companion.device import SimDevice
 
-
 def test_ws_roundtrip(tmp_path):
     app = create_app(MockSTT(), MockLLM(), MockTTS(), SimDevice(), str(tmp_path / "s.db"), realtime=0.0)
     with TestClient(app) as c:
@@ -27,4 +26,4 @@ def test_ws_roundtrip(tmp_path):
                     assert ev["settings"]["content"] == "unfiltered"
                     break
         snap = c.get("/api/snapshot").json()
-        assert snap["people"] == [] and any("loves chess" in f for _, f in snap["facts"])   # name waits for "yes"
+        assert snap["people"] == [] and any("loves chess" in f for _, f in snap["facts"])

@@ -1,9 +1,3 @@
-"""Optional web lookup for time-sensitive questions (setting web_search, off by default).
-
-Only questions that look time-sensitive are searched (release dates, prices, news, who currently holds
-a job, scores...). Uses DuckDuckGo through the `ddgs` package: no API key. Needs internet, adds ~1 s.
-The question text is sent to DuckDuckGo, so this stays off unless he turns it on.
-"""
 import logging, re
 
 log = logging.getLogger("hullabaloo.web")
@@ -13,18 +7,15 @@ TIME_RX = re.compile(
     r"recent(ly)?|news|price|cost|how much is|release[sd]?|come out|came out|coming out|out yet|launch\w*|announce\w*|"
     r"score|won|winner|who is the|who's the|president|prime minister|ceo|weather|still alive|died|20[2-3]\d)\b", re.I)
 
-
 def needs_search(text: str) -> bool:
     return bool(text) and len(text) < 300 and bool(TIME_RX.search(text))
 
-
 def search(query: str, n: int = 3):
-    """-> [{"title", "body", "href"}], [] on any failure."""
     try:
         from ddgs import DDGS
     except ImportError:
         try:
-            from duckduckgo_search import DDGS      # older package name
+            from duckduckgo_search import DDGS
         except ImportError:
             log.warning("web search: ddgs not installed")
             return []
@@ -38,7 +29,6 @@ def search(query: str, n: int = 3):
         out.append({"title": str(r.get("title", ""))[:120], "body": re.sub(r"\s+", " ", str(r.get("body", "")))[:300],
                     "href": str(r.get("href", ""))[:200]})
     return out
-
 
 def block(results):
     if not results:

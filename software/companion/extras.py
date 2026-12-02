@@ -1,13 +1,6 @@
-"""Timers and reminders, the study buddy (pomodoro + quiz), voice mini games and night hours.
-
-Everything here is plain Python with no models: the engine asks `parse_*` whether a message is a command,
-keeps the state objects, and asks them each second whether something is due. The LLM only ever phrases
-things; whether a timer exists is decided here, so it can never pretend to have set one.
-"""
 import random, re, time
 from datetime import datetime, timedelta
 
-# ------------------------------------------------------------------ numbers and durations
 _UNITS = {"zero": 0, "a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7,
           "eight": 8, "nine": 9, "ten": 10, "eleven": 11, "twelve": 12, "thirteen": 13, "fourteen": 14,
           "fifteen": 15, "sixteen": 16, "seventeen": 17, "eighteen": 18, "nineteen": 19, "couple": 2, "few": 3}
@@ -17,7 +10,6 @@ NUM = r"(?:\d+(?:\.\d+)?|half(?: an?)?|(?:twenty|thirty|forty|fifty|sixty|ninety
       r"seventeen|eighteen|nineteen|couple(?: of)?|few)"
 UNIT = r"(?:seconds?|secs?|minutes?|mins?|hours?|hrs?|h|m|s)\b"
 DUR = rf"{NUM}\s*-?\s*{UNIT}(?:\s*(?:and\s*)?(?:a\s+)?(?:{NUM}\s*-?\s*{UNIT}|half))*"
-
 
 def word_num(w: str) -> float:
     w = w.strip().lower().replace("couple of", "couple")
@@ -32,9 +24,7 @@ def word_num(w: str) -> float:
         return _TENS[parts[0]] + (_UNITS.get(parts[1], 0) if len(parts) > 1 else 0)
     raise ValueError(w)
 
-
 def parse_duration(s: str):
-    """'10 minutes', 'an hour and a half', '1 hour 30 mins', 'ninety seconds' -> seconds (or None)."""
     s = s.lower()
     total, found = 0.0, False
     for n, u in re.findall(rf"({NUM})\s*-?\s*({UNIT})", s):
@@ -50,7 +40,6 @@ def parse_duration(s: str):
         total += 1800 if last == "h" else 30 if last == "m" else 0
     return total if found and total > 0 else None
 
-
 def fmt_duration(secs: float) -> str:
     secs = int(round(secs))
     h, rem = divmod(secs, 3600)
@@ -64,9 +53,7 @@ def fmt_duration(secs: float) -> str:
         out.append(f"{s} second" + ("s" if s != 1 else ""))
     return " and ".join(out) or "0 seconds"
 
-
 def parse_clock(s: str, now: datetime):
-    """'5 pm', '5:30', '17:45', 'half past six' -> the next datetime at that time (or None)."""
     s = s.lower().replace(".", "")
     m = re.search(r"\b(\d{1,2})(?::(\d{2}))?\s*(am|pm|a m|p m)?\b", s)
     if not m:
@@ -79,13 +66,12 @@ def parse_clock(s: str, now: datetime):
     if ap == "am" and h == 12:
         h = 0
     t = now.replace(hour=h, minute=mi, second=0, microsecond=0)
-    if not ap and h <= 12 and t <= now:                 # "at 5" in the afternoon means 5 pm, not tomorrow 5 am
+    if not ap and h <= 12 and t <= now:
         if (t + timedelta(hours=12)) > now:
             t += timedelta(hours=12)
     if t <= now:
         t += timedelta(days=1)
     return t
-
 
 def _clean_label(s: str) -> str:
     s = re.sub(r"^\s*(?:to|that|about)\s+", "", (s or "").strip(" .,!?"))
@@ -94,8 +80,6 @@ def _clean_label(s: str) -> str:
     s = re.sub(r"\bI\b", "you", s)
     return s[:80]
 
-
-# ------------------------------------------------------------------ timers
 TIMER_RX = re.compile(rf"\b(?:set|start|put on|make)?\s*(?:a|an|the|my)?\s*(?P<d1>{DUR})\s+timer\b(?:\s+(?:for|to)\s+(?P<l1>.+))?"
                       rf"|\btimer\s+(?:for|of)\s+(?P<d2>{DUR})(?:\s+(?:for|to)\s+(?P<l2>.+))?", re.I)
 REMIND_IN_RX = re.compile(rf"\bremind me\s+(?:in|after)\s+(?P<d>{DUR})\s*(?:to|that|about)?\s*(?P<l>.*)"
@@ -106,9 +90,7 @@ CANCEL_RX = re.compile(r"\b(?:cancel|stop|delete|remove|clear|kill)\b.*\b(?P<wha
 LIST_RX = re.compile(r"\b(?:what|which|any|how many|list|show)\b.*\b(?:timers?|reminders?)\b"
                      r"|\bhow (?:long|much time)\b.*\b(?:left|remaining)\b", re.I)
 
-
 def parse_timer_command(text: str, now: datetime):
-    """-> ('add', kind, seconds_from_now, label) | ('cancel', all_or_label) | ('list',) | None"""
     t = text.strip()
     m = CANCEL_RX.search(t)
     if m:
@@ -134,9 +116,7 @@ def parse_timer_command(text: str, now: datetime):
         return ("list",)
     return None
 
-
 class Timers:
-    """Timers and reminders, saved in the memory database so they survive a restart."""
     MAX = 20
 
     def __init__(self, mem, clock=time.time):
@@ -176,7 +156,6 @@ class Timers:
         return [self._row(r) for r in rows]
 
     def cancel(self, what="all"):
-        """what = 'all', an id, or words to match in the label ('pasta'). Returns the cancelled timers."""
         act = self.active()
         if what == "all":
             gone = act
@@ -186,7 +165,7 @@ class Timers:
             words = [w for w in re.findall(r"[a-z]+", str(what).lower()) if len(w) > 2]
             gone = [t for t in act if words and any(w in t["label"].lower() for w in words)]
             if not gone and len(act) == 1:
-                gone = act                                   # "cancel the timer" with only one running
+                gone = act
         with self.mem.lock:
             for t in gone:
                 self.mem.db.execute("UPDATE timers SET done=2 WHERE id=?", (t["id"],))
@@ -194,7 +173,6 @@ class Timers:
         return gone
 
     def due(self):
-        """Timers whose time has come; they are marked done so each fires once."""
         now = self.clock()
         with self.mem.lock:
             rows = self.mem.db.execute("SELECT id,kind,label,created,due,done FROM timers WHERE done=0 AND due<=? ORDER BY due",
@@ -211,8 +189,6 @@ class Timers:
         name = f"{t['kind']} for {t['label']}" if t["label"] else f"{fmt_duration(t['due'] - t['created'])} {t['kind']}"
         return f"{name}, {left} left"
 
-
-# ------------------------------------------------------------------ study buddy (pomodoro)
 STUDY_START_RX = re.compile(r"\b(?:start|begin|let'?s do|let'?s start|time for)\b.*\b(?:study(?:ing)?|pomodoro|focus)\b"
                             r"|\blet'?s study\b|\bstudy session\b|\bhelp me (?:study|focus)\b|\bi(?:'m| am)? (?:going to |gonna )?study\b", re.I)
 STUDY_STOP_RX = re.compile(r"\b(?:stop|end|finish|quit|cancel)\b.*\b(?:study(?:ing)?|pomodoro|session|focus)\b"
@@ -221,9 +197,7 @@ SUBJECT_RX = re.compile(r"\b(?:study(?:ing)?|session|pomodoro|focus(?:ing)?|revi
                         r"(?P<s>(?!for\b|\d)[a-z][a-z \-]{1,40}?)(?:\s+(?:for|now|please|today|with)\b|[.!?]|$)", re.I)
 STUDY_FILLER = {"session", "a", "the", "now", "please", "today", "time", "a bit", "it", "with me"}
 
-
 def parse_study_command(text: str):
-    """-> ('start', subject, focus_min or None) | ('stop',) | None"""
     if STUDY_STOP_RX.search(text):
         return ("stop",)
     if not STUDY_START_RX.search(text):
@@ -243,9 +217,7 @@ def parse_study_command(text: str):
             mins = max(1, min(120, round(sec / 60)))
     return ("start", subj, mins)
 
-
 class Study:
-    """Focus -> break -> focus ... One object per app; `tick()` returns what just happened, if anything."""
 
     def __init__(self, clock=time.time):
         self.clock = clock
@@ -301,8 +273,6 @@ class Study:
                   "plainly if it is right or wrong, give the correct answer if it is wrong, then you may ask one more.")
         return b
 
-
-# ------------------------------------------------------------------ voice mini games
 TWENTY_Q_THINGS = ["a banana", "a toothbrush", "a penguin", "the Eiffel Tower", "a guitar", "a volcano", "a pizza",
                    "a smartphone", "a giraffe", "a bicycle", "the Moon", "an umbrella", "a robot", "a cactus",
                    "a pair of sunglasses", "a cricket bat", "an octopus", "a rubber duck", "a lighthouse", "a cupcake",
@@ -316,9 +286,7 @@ GAME_STOP_RX = re.compile(r"\b(?:stop|end|quit|exit|finish|cancel)\b.*\b(?:game|
                           r"|\bi quit\b|\bno more (?:games|trivia)\b", re.I)
 GIVE_UP_RX = re.compile(r"\bi give up\b|\btell me (?:what it is|the answer)\b", re.I)
 
-
 def parse_game_command(text: str):
-    """-> ('start', game or None, topic) | ('stop',) | None"""
     if GAME_STOP_RX.search(text):
         return ("stop",)
     m = GAME_START_RX.search(text)
@@ -332,7 +300,6 @@ def parse_game_command(text: str):
     if t:
         topic = t.group("t").strip().lower()
     return ("start", game, topic)
-
 
 class Game:
     def __init__(self, rng=None):
@@ -354,7 +321,6 @@ class Game:
         return was
 
     def user_turn(self, text):
-        """Count the turn. For 20 questions returns 'won' / 'gave_up' / 'out' when the game ends, else None."""
         if not self.active:
             return None
         self.turns += 1
@@ -391,15 +357,11 @@ class Game:
                     "to their choice in character in one sentence, then give a new one.")
         return ""
 
-
-# ------------------------------------------------------------------ night hours
 def parse_hhmm(s):
     m = re.fullmatch(r"([01]?\d|2[0-3]):([0-5]\d)", s or "")
     return (int(m.group(1)), int(m.group(2))) if m else None
 
-
 def in_window(now: datetime, start: str, end: str) -> bool:
-    """True if now is inside start..end (HH:MM), wrapping past midnight (23:00 -> 07:00)."""
     a, b = parse_hhmm(start), parse_hhmm(end)
     if not a or not b or a == b:
         return False

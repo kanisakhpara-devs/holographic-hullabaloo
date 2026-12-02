@@ -1,16 +1,8 @@
-"""First-run setup helpers (wizard). Nothing here runs unless the UI asks.
-
-Honest scope: Ollama is detected, started and its model pulled with live progress. Installing Ollama is
-NOT automated (the wizard shows the manual steps and a download button). The Whisper and Kokoro models are
-fetched by their libraries when the backend starts, so the wizard reports whether they loaded; it cannot
-show a byte progress bar for them.
-"""
 import json, os, shutil, subprocess, sys
 import httpx
 
 OLLAMA_DOWNLOAD_URL = "https://ollama.com/download/windows"
-TRANSPORT = None          # tests put an httpx.MockTransport here
-
+TRANSPORT = None
 
 def ollama_exe():
     exe = shutil.which("ollama")
@@ -23,9 +15,7 @@ def ollama_exe():
             return p
     return None
 
-
 def ollama_models(url: str):
-    """(reachable, [model names])."""
     try:
         with httpx.Client(transport=TRANSPORT, timeout=3.0) as c:
             r = c.get(url.rstrip("/") + "/api/tags")
@@ -34,14 +24,11 @@ def ollama_models(url: str):
     except Exception:
         return False, []
 
-
 def model_present(model: str, names) -> bool:
     base = model if ":" in model else model + ":latest"
     return model in names or base in names
 
-
 def start_ollama():
-    """Start `ollama serve` detached. Returns (ok, message)."""
     exe = ollama_exe()
     if not exe:
         return False, "Ollama is not installed"
@@ -55,9 +42,7 @@ def start_ollama():
     except OSError as ex:
         return False, str(ex)
 
-
 async def pull_stream(url: str, model: str):
-    """Yield progress dicts from Ollama's pull API, ending with {'done': True} or {'error': ...}."""
     try:
         async with httpx.AsyncClient(transport=TRANSPORT, timeout=None) as c:
             async with c.stream("POST", url.rstrip("/") + "/api/pull", json={"model": model, "stream": True}) as r:

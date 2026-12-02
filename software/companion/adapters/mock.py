@@ -1,18 +1,12 @@
-"""Mock adapters so the whole loop runs with no models installed."""
 import asyncio, math, re, struct
 from .base import STT, LLM, TTS, Speech
 from ..visemes import text_to_fake_phonemes
 
-
 class MockSTT(STT):
-    """Audio bytes are treated as UTF-8 text, so tests can 'say' things."""
     def transcribe(self, audio: bytes) -> str:
         return audio.decode("utf-8", "ignore").strip()
 
-
 class MockLLM(LLM):
-    """Canned replies. token_delay_s simulates generation speed. `script` (list of strings)
-    overrides the canned replies in order, for tests of odd model output."""
 
     def __init__(self, token_delay_s=0.0, script=None):
         self.token_delay_s = token_delay_s
@@ -47,7 +41,6 @@ class MockLLM(LLM):
             if self.token_delay_s:
                 await asyncio.sleep(self.token_delay_s)
             yield tok
-
 
 class MockTTS(TTS):
     def __init__(self, synth_delay_s=0.0):

@@ -1,5 +1,4 @@
 "use strict";
-/* Transcript page: bubbles, search, copy, export, privacy banner, Remembered card with delete buttons. */
 async function loadTranscriptPage() {
   S.search = "";
   const r = await api("/api/transcript");

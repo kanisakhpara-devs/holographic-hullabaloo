@@ -1,13 +1,11 @@
 # Laptop <-> base ESP32-S3 serial protocol
 
-Source of truth for the byte format. `software/companion/device.py` implements it and
-`software/tests/test_device.py` checks every example below. If you change one, change all three.
-The base firmware (`firmware/shared/packet.h` in the Fallen repo) must match this file.
+Implemented by `software/companion/device.py` and `firmware/base/src/serial_link.cpp`, tested by `software/tests/test_device.py`.
 
 ## Link
 
 - USB serial (CDC) on the ESP32-S3 native USB, VID:PID `303A:1001`, 921600 baud, 8N1, no flow control.
-- Open the port with DTR and RTS held low. Toggling them resets the S3 or drops it into the bootloader.
+- DTR and RTS held low.
 - Binary, fixed 5 byte packets, no length field, no escaping.
 - Laptop to device packets start with `0xA5`. Device to laptop packets start with `0x5A`.
 - Layout: `[header, cmd, a, b, checksum]` with `checksum = (cmd + a + b) & 0xFF`. The header is not summed.
@@ -15,11 +13,7 @@ The base firmware (`firmware/shared/packet.h` in the Fallen repo) must match thi
 
 ## Resync
 
-A receiver keeps a byte buffer. Loop: drop bytes until the header byte is first in the buffer, wait for 5 bytes,
-check the checksum. If it matches, consume 5 bytes and handle the packet. If it does not, count one checksum error,
-drop exactly one byte (the header) and hunt for the next header byte. A header value inside `a` or `b` is fine,
-because a real packet always passes its checksum and a false one almost never does. One corrupted byte costs at most
-the packets that overlap it. The firmware should do the same for laptop packets.
+Drop bytes until the header is first, wait for 5, check the sum. Bad sum: drop one byte and search again.
 
 ## Laptop to device (header 0xA5)
 
@@ -74,23 +68,18 @@ Examples (hex):
 | ROTOR_POWER 3950 mV, power good + charging | `5a 06 91 03 9a` | 6 + 145 + 3 = 154 = 0x9A |
 | ROTOR_SPIN 1500 rpm | `5a 07 05 dc e8` | 7 + 5 + 220 = 232 = 0xE8 |
 
-## Link state machine (laptop side)
+## Link (laptop side)
 
-1. Port closed. Every second the laptop looks for a COM port. With no port set in Settings it auto-picks only a port
-   with VID:PID `303A:1001`. With a port set it opens only that name, and only when it exists.
-2. Port open. The laptop sends PING at once, then every 2 s. The link is still DOWN.
-3. Link UP when the first valid packet arrives (a PONG is enough). The laptop then sends BRIGHTNESS, the app goes
-   from `disconnected` to `sleeping`, and content mode is forced back to PG.
-4. Link DOWN when no valid packet arrives for 6 s, or when the port errors (cable pulled). The app goes to
-   `disconnected`, speech is cut and the mic is closed. With a timeout the port stays open and PINGs continue,
-   so the link comes back by itself. With a port error the laptop retries opening the port every second.
+- PING every 2 s. Link up on the first valid packet, then BRIGHTNESS is sent. Link down after 6 s with no valid packet.
+- Auto-picks only a `303A:1001` port unless one is set in Settings.
+- FACE, MOUTH and POWER are dropped while the link is down and resent on link up.
 
-While the link is DOWN the laptop drops FACE, MOUTH and POWER packets instead of queueing them, because an old
-face would be wrong by the time the device is back. The app resends the current face and power state on link UP.
+## Base
 
-The base turns the rotor's ESP-NOW StatusPacket (battery_mv, flags, rev_us) into ROTOR_POWER and ROTOR_SPIN
-(rpm = 60,000,000 / rev_us). The Device health page in the app shows them. Added Nov 25; the base firmware
-(`firmware/base/src/serial_link.cpp`) still has to send them.
+- ROTOR_POWER and ROTOR_SPIN once a second while the rotor is heard (rpm = 60,000,000 / rev_us, 0 when stopped).
+  ROTOR_STATUS on change and every 5 s.
+- POWER sleep = rotor mode OFF. POWER awake = IDLE, or TALK while a non-closed MOUTH arrived in the last 400 ms.
+- SHOW_EMOTION_TEST holds the face for 3 s, even while asleep.
 
 ## Rates
 
@@ -101,5 +90,4 @@ The base turns the rotor's ESP-NOW StatusPacket (battery_mv, flags, rev_us) into
 
 ## Not covered here
 
-Audio is not on this port. The base ESP32-S3 is also a USB sound card, and the laptop plays speech and records the
-mic through the normal Windows audio devices.
+Audio goes through the base's USB sound card, not this port.

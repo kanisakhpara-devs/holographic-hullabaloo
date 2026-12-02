@@ -1,17 +1,3 @@
-"""Build Hullabaloo's face sprite sheet from his pixel-art front view.
-
-    python make_face.py [front.png] [out_dir]
-
-front.png is the 72x78 front view sampled from his turnaround (Smug_Moustache_Pixel_Art_Turnaround.png).
-SMUG is his drawing, untouched. Every other emotion changes only:
-  - eyes + lids (rows 35-41): repainted with his colours (lid black, eye white, pupil, skin),
-  - brows (rows 24-34) and mustache (rows 46-58): each column shifted up or down a pixel or two, so
-    they keep his drawn shapes but tilt (raised, frowning, smiling),
-  - cheeks: blush or flush mixed into his skin,
-  - mouth (rows 57-60, under the mustache): 6 mouth shapes for lip sync.
-Output: face_sheet.png (12 emotions x 7 columns: closed ah oh ee oo fv blink, each 72x78) + face_sheet.json.
-Edit front.png in any pixel editor (keep it 72x78) and run this again to rebuild every frame.
-"""
 import json, os, sys
 import numpy as np
 from PIL import Image
@@ -22,29 +8,24 @@ MOUTHS = ["closed", "ah", "oh", "ee", "oo", "fv"]
 COLS = MOUTHS + ["blink"]
 W, H = 72, 78
 
-# his palette (sampled from the art)
 LID = (5, 3, 2)
 WHITE = (248, 243, 240)
 WHITE2 = (227, 220, 219)
 PUPIL = (2, 2, 2)
 SKIN = (236, 166, 116)
 SKIN_SH = (210, 120, 80)
-UNDER = (164, 79, 53)          # the darker line under the eyes
+UNDER = (164, 79, 53)
 MOUTH = (60, 18, 10)
 TONGUE = (178, 64, 58)
 TEETH = (245, 238, 228)
 BLUSH = (232, 104, 96)
 
-# eye boxes: (x0, x1) of each eye's opening, lids at rows 37-38, eye rows 39-40 in his drawing
 EYES = {"L": (16, 27), "R": (34, 47)}
-PUPIL_X = {"L": 22, "R": 41}       # where his pupils sit (looking slightly to his left)
-
+PUPIL_X = {"L": 22, "R": 41}
 
 def load(path):
     im = Image.open(path).convert("RGBA")
     a = np.array(im).astype(np.int32)
-    # Background = near-black pixels CONNECTED TO THE EDGE of the picture. Black inside the head (outlines,
-    # pupils, mustache shadow) stays black. (v1 made every near-black pixel transparent: the face looked split up.)
     from collections import deque
     dark = a[:, :, :3].sum(2) < 40
     bg = np.zeros(dark.shape, bool)
@@ -60,7 +41,6 @@ def load(path):
                 bg[ny, nx] = True
                 q.append((ny, nx))
     a[bg, 3] = 0
-    # keep only the head: the crop also caught a sliver of the next turnaround view at the edge
     seen = np.zeros(bg.shape, bool)
     q = deque([(39, 36)]); seen[39, 36] = True
     while q:
@@ -73,7 +53,6 @@ def load(path):
     a[~seen, 3] = 0
     return a
 
-
 def put(a, x, y, c, alpha=1.0):
     if 0 <= x < W and 0 <= y < H:
         if alpha >= 1:
@@ -81,9 +60,7 @@ def put(a, x, y, c, alpha=1.0):
         else:
             a[y, x, :3] = (np.array(c) * alpha + a[y, x, :3] * (1 - alpha)).astype(np.int32)
 
-
 def shift_cols(a, x0, x1, y0, y1, dy_of_x):
-    """Move rows y0..y1 of each column x by dy (negative = up), pulling from the original."""
     src = a.copy()
     for x in range(x0, x1 + 1):
         dy = int(round(dy_of_x(x)))
@@ -93,21 +70,17 @@ def shift_cols(a, x0, x1, y0, y1, dy_of_x):
             sy = min(y1, max(y0, y - dy))
             a[y, x] = src[sy, x]
 
-
 def skin_fill(a, src, side, rows):
-    """Paint the eye opening with skin, taken column by column from just above the lids (row 36)."""
     x0, x1 = EYES[side]
     for x in range(x0, x1 + 1):
         for y in rows:
             a[y, x, :3] = src[36, x, :3]
 
-
 def eye(a, src, side, emo, blink=False):
-    """Repaint one eye for this emotion, in his style: thick black lid, 1-4 rows of white, black pupil."""
     x0, x1 = EYES[side]
-    inner = x1 if side == "L" else x0              # end of the eye nearest the nose
+    inner = x1 if side == "L" else x0
     skin_fill(a, src, side, range(35, 42))
-    for x in range(x0, x1 + 1):                    # keep his under-eye line
+    for x in range(x0, x1 + 1):
         a[41, x, :3] = src[41, x, :3]
 
     def lid(row_of_x, thick=2):
@@ -130,10 +103,10 @@ def eye(a, src, side, emo, blink=False):
     mid = (x0 + x1) // 2
 
     if blink or emo == "sleepy":
-        lid(flat(39), 1)                            # closed: one dark line, a lash at the outer end
+        lid(flat(39), 1)
         put(a, x0 if side == "L" else x1, 40, LID)
         return
-    if emo in ("happy", "laughing"):               # smiling eyes: thick upside-down U, cheeks push up
+    if emo in ("happy", "laughing"):
         for x in range(x0 + 1, x1):
             d = abs(x - mid)
             r = 37 + (1 if d >= 3 else 0) + (1 if d >= 5 else 0)
@@ -141,7 +114,7 @@ def eye(a, src, side, emo, blink=False):
         for x in range(x0 + 2, x1 - 1):
             put(a, x, 41, SKIN_SH)
         return
-    if emo == "surprised":                          # lids up, tall white, small centred pupil
+    if emo == "surprised":
         lid(flat(35), 1)
         for x in range(x0 + 1, x1):
             for y in range(36, 41):
@@ -151,29 +124,29 @@ def eye(a, src, side, emo, blink=False):
             for y in (37, 38, 39):
                 put(a, x, y, PUPIL)
         return
-    if emo == "angry":                              # lids slanting down toward the nose
+    if emo == "angry":
         lid(slope(39, 37))
         opening(lambda x: slope(39, 37)(x) + 2, 40, mid)
         return
-    if emo == "sad":                                # lids slanting down to the outside
+    if emo == "sad":
         lid(slope(37, 38))
         opening(lambda x: slope(37, 38)(x) + 2, 40, mid)
-        for x in range(x0 + 2, x1 - 1):            # watery lower lid
+        for x in range(x0 + 2, x1 - 1):
             put(a, x, 41, (120, 150, 190), 0.35)
         return
-    if emo == "suspicious":                         # narrow slit, pupils to the side
+    if emo == "suspicious":
         lid(flat(38), 2)
         opening(flat(40), 40, px - 2 if side == "L" else px - 2)
         return
-    if emo == "bored":                              # half closed, pupils low and centred
+    if emo == "bored":
         lid(flat(38), 2)
         opening(flat(40), 40, mid)
         return
-    if emo == "eyeroll":                            # pupils up under the lid, white below
+    if emo == "eyeroll":
         lid(flat(37), 1)
         opening(flat(38), 40, mid, prow=range(38, 39), wide=3)
         return
-    if emo == "confused":                           # one eye wider than the other
+    if emo == "confused":
         if side == "L":
             lid(flat(36), 1)
             opening(flat(37), 40, mid, prow=range(38, 40))
@@ -181,40 +154,35 @@ def eye(a, src, side, emo, blink=False):
             lid(flat(38), 2)
             opening(flat(40), 40, mid)
         return
-    # neutral: his lids, a bit more open, pupils centred
     lid(flat(37), 1)
     opening(flat(38), 40, mid, prow=range(38, 41))
 
-
-BROW = {   # dy at the inner end and at the outer end of each brow (negative = up)
+BROW = {
     "neutral": (-1, -1), "happy": (-1, -2), "angry": (2, -1), "surprised": (-3, -2), "sad": (-3, 0),
     "confused": None, "sleepy": (1, 1), "bored": (1, 0), "suspicious": (1, 1), "laughing": (-2, -2), "eyeroll": (-1, -1)}
-STACHE = {  # dy of the mustache tips (negative = up), middle stays put
+STACHE = {
     "neutral": 0, "happy": -2, "smug": 0, "angry": 1, "surprised": 0, "sad": 2, "confused": 1, "sleepy": 1,
     "bored": 1, "suspicious": 0, "laughing": -3, "eyeroll": 0}
 CHEEK = {"happy": (BLUSH, 0.35), "laughing": (BLUSH, 0.5), "angry": ((220, 60, 40), 0.35),
          "surprised": (BLUSH, 0.2), "sad": ((150, 160, 190), 0.12)}
-CHEEKS = [(16, 23, 42, 46), (41, 48, 42, 46)]      # x0, x1, y0, y1 on each side
-
+CHEEKS = [(16, 23, 42, 46), (41, 48, 42, 46)]
 
 def brows(a, emo):
     b = BROW.get(emo)
-    if emo == "confused":                           # left up, right down
+    if emo == "confused":
         shift_cols(a, 14, 29, 24, 34, lambda x: -2)
         shift_cols(a, 30, 48, 24, 34, lambda x: 1)
         return
     if not b:
         return
     din, dout = b
-    shift_cols(a, 14, 30, 24, 34, lambda x: din + (dout - din) * (30 - x) / 16)   # left brow: inner end at x 30
-    shift_cols(a, 31, 48, 24, 34, lambda x: din + (dout - din) * (x - 31) / 17)   # right brow: inner end at x 31
-
+    shift_cols(a, 14, 30, 24, 34, lambda x: din + (dout - din) * (30 - x) / 16)
+    shift_cols(a, 31, 48, 24, 34, lambda x: din + (dout - din) * (x - 31) / 17)
 
 def mustache(a, emo):
     d = STACHE.get(emo, 0)
     if d:
         shift_cols(a, 12, 54, 46, 59, lambda x: d * min(1.0, max(0.0, (abs(x - 32) - 4) / 14.0)))
-
 
 def cheeks(a, emo):
     c = CHEEK.get(emo)
@@ -229,9 +197,7 @@ def cheeks(a, emo):
                 if d <= 1 and a[y, x, 3] > 0:
                     put(a, x, y, col, al * (1.0 if d < .5 else .6))
 
-
 def mouth(a, m, emo):
-    """Mouth shapes under the mustache, centred at x 31-32, rows 57-60."""
     cx = 32
     def box(x0, x1, y0, y1, c):
         for x in range(x0, x1 + 1):
@@ -239,9 +205,9 @@ def mouth(a, m, emo):
                 put(a, x, y, c)
     if m == "closed":
         if emo in ("happy", "laughing", "smug"):
-            return                                  # the mustache hides a closed smile
+            return
         if emo in ("sad", "angry"):
-            box(cx - 3, cx + 2, 58, 58, MOUTH)      # flat pressed line
+            box(cx - 3, cx + 2, 58, 58, MOUTH)
             put(a, cx - 4, 59, MOUTH); put(a, cx + 3, 59, MOUTH)
         return
     if m == "ah":
@@ -257,7 +223,6 @@ def mouth(a, m, emo):
     if emo == "laughing" and m != "fv":
         box(cx - 4, cx + 3, 57, 57, TEETH)
 
-
 def frame(base, emo, m, blink=False):
     a = base.copy()
     if emo != "smug" or blink:
@@ -269,7 +234,6 @@ def frame(base, emo, m, blink=False):
     cheeks(a, emo)
     mouth(a, "closed" if blink else m, emo)
     return a
-
 
 def main():
     here = os.path.dirname(os.path.abspath(__file__))
@@ -286,7 +250,6 @@ def main():
     with open(os.path.join(out, "face_sheet.json"), "w") as f:
         json.dump({"w": W, "h": H, "emotions": EMOS, "columns": COLS}, f, indent=1)
     print("wrote face_sheet.png", sheet.shape[1], "x", sheet.shape[0])
-
 
 if __name__ == "__main__":
     main()

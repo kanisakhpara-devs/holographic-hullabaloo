@@ -1,6 +1,4 @@
 @echo off
-rem Browser mode: http://localhost:5000. Python edits restart the backend, UI edits reload the page.
-rem Run SETUP.cmd once first. Logs go to dev_log.txt in the repo root.
 cd /d "%~dp0.."
 title Hullabaloo dev server MOCK (close this window to stop)
 echo %date% %time% DEV_MOCK.cmd started >> dev_log.txt

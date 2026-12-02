@@ -1,19 +1,15 @@
 "use strict";
-/* Core: state, backend connection, helpers, navigation. Plain classic scripts (no bundler): the
-   Tauri shell serves the whole ui folder, and the pages share these globals. */
 const EMOS = ["neutral", "happy", "smug", "angry", "surprised", "sad", "confused", "sleepy", "bored", "suspicious", "laughing", "eyeroll"];
 const VIS = ["closed", "ah", "oh", "ee", "oo", "fv"];
 const STATES = ["sleeping", "waking", "listening", "thinking", "speaking", "interrupted", "disconnected"];
 const $ = s => document.querySelector(s);
 const esc = s => String(s == null ? "" : s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const QS = new URLSearchParams(location.search);
-/* backend address: injected by the desktop shell (port + launch token); in browser mode the page is
-   served by the backend itself (http://localhost:5000), so use the page's own host and port */
 const SAME_ORIGIN = !window.__HH__ && location.protocol === "http:" && !!location.port;
 const HH = window.__HH__ || { port: +(QS.get("port") || (SAME_ORIGIN ? location.port : 8765)), token: QS.get("token") || "" };
 const HOST = SAME_ORIGIN ? location.hostname : "127.0.0.1";
 const API = "http://" + HOST + ":" + HH.port, HDR = { "X-Token": HH.token };
-const DEMO = QS.get("demo") === "1";            /* fake data ONLY with ?demo=1 */
+const DEMO = QS.get("demo") === "1";
 
 const DEFAULTS = {
   persona: "smug_sarcastic", custom_persona_text: "", content: "pg", privacy_mode: "debug", reply_length: "normal",
@@ -42,7 +38,6 @@ const S = {
 };
 let ws = null;
 
-/* ---------- REST helper: {ok, status, data}. Never throws. */
 async function api(path, opt) {
   opt = opt || {};
   if (S.demo && window.demoApi) return window.demoApi(path, opt);
@@ -59,7 +54,6 @@ async function api(path, opt) {
   } catch (e) { return { ok: false, status: 0, data: null }; }
 }
 
-/* ---------- toast, modal ---------- */
 let toastT = null;
 function toast(msg, ms) {
   const t = $("#toast"); t.textContent = msg; t.classList.add("show");
@@ -67,7 +61,7 @@ function toast(msg, ms) {
 }
 function showModal(html) { $("#mbox").innerHTML = html; $("#modal").classList.add("show"); const b = $("#mbox button, #mbox textarea"); if (b) b.focus(); }
 function closeModal() { $("#modal").classList.remove("show"); $("#mbox").innerHTML = ""; }
-function ask(text, okLabel, danger) {       /* in-page confirm (window.confirm blocks the webview) */
+function ask(text, okLabel, danger) {
   return new Promise(res => {
     window.__askDone = v => { closeModal(); res(v); };
     showModal(`<div>${esc(text)}</div><div class="seg"><button class="pill" onclick="__askDone(false)">Cancel</button>
@@ -76,9 +70,6 @@ function ask(text, okLabel, danger) {       /* in-page confirm (window.confirm b
 }
 addEventListener("keydown", e => { if (e.key === "Escape" && $("#modal").classList.contains("show")) { if (window.__askDone) window.__askDone(false); else closeModal(); } });
 
-/* ---------- scaling: the stage is 1080 units tall and as wide as the window's shape (at least 1500), scaled to
-   fit, so there are no empty strips at the sides. Interface size (ui_scale) is separate: it multiplies every font
-   size (--z in app.css), so text and bubbles grow and the panels reflow. */
 let STAGE_W = 1920;
 function fit() {
   const st = $("#stage");
@@ -95,12 +86,10 @@ function fit() {
 }
 addEventListener("resize", fit);
 
-/* ---------- navigation ---------- */
 function go(p) { S.page = p; location.hash = p; render(); }
 addEventListener("hashchange", () => { const p = location.hash.slice(1); if (["home", "transcript", "settings"].includes(p) && p !== S.page) { S.page = p; render(); } });
-function navBtns() { return ""; }   /* page tabs live in the top bar now */
+function navBtns() { return ""; }
 
-/* ---------- top bar: title, page tabs, status chip, More drawer (same on every page) ---------- */
 function topbarHtml() {
   const tabs = [["home", "Home"], ["transcript", "Transcript"], ["settings", "Settings"]];
   return `<div class="brand" onclick="go('home')" role="button" tabindex="0"><span id="ttl">Holographic Hullabaloo</span><span id="sub">The coolest AI to ever be.</span></div>
@@ -116,7 +105,6 @@ function paintChip() {
   c.dataset.state = S.booting ? "booting" : S.state;
 }
 
-/* ---------- More drawer: usage, device button, shut down, quick developer panel ---------- */
 function toggleDrawer(open) {
   S.drawer = open === undefined ? !S.drawer : open;
   if (S.drawer) loadUsage();
@@ -147,11 +135,9 @@ function paintDrawer() {
    </section></div>`;
 }
 
-
-/* ---------- render ---------- */
 let lastPage = null;
 function render() {
-  if (render.busy) { setTimeout(render, 0); return; }     /* a change event fired by removing a focused field must not re-enter */
+  if (render.busy) { setTimeout(render, 0); return; }
   render.busy = true;
   try { renderNow(); } finally { render.busy = false; }
 }
@@ -175,13 +161,12 @@ function renderNow() {
   if (fk) { const el = document.querySelector(`[data-fk="${fk}"]`); if (el) el.focus(); }
   renderWizard();
 }
-function typing() {      /* do not rebuild the page under someone who is typing */
+function typing() {
   const a = document.activeElement;
   return !!(a && a.closest && a.closest("#pin") && ((a.tagName === "INPUT" && a.type !== "range" && a.type !== "checkbox") || a.tagName === "TEXTAREA"));
 }
 function refresh() { if (!typing()) render(); }
 
-/* ---------- sending ---------- */
 function send(o) { if (S.demo && window.demoIn) { window.demoIn(o); return; } if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)); }
 function setS(p) {
   Object.assign(S.settings, p);
@@ -190,7 +175,6 @@ function setS(p) {
   refresh();
 }
 
-/* ---------- hooks called by the desktop shell ---------- */
 window.hhPTT = down => send({ type: down ? "ptt_down" : "ptt_up" });
 window.hhTray = what => { if (what === "sleep") send({ type: "sleep" }); else if (what === "mute") setS({ mute: !S.settings.mute }); };
 window.hhHotkeyFailed = k => { toast("Push-to-talk hotkey " + k + " is used by another app. Pick another in Settings, Voice and wake.", 8000); };
@@ -202,7 +186,6 @@ window.hhBackendDead = logPath => {
   document.body.appendChild(d);
 };
 
-/* ---------- events from the backend ---------- */
 function onEvent(e) {
   switch (e.type) {
     case "snapshot":
@@ -250,7 +233,7 @@ function afterEvent(e) {
   const t = e.type;
   if (t === "state" || t === "snapshot" || t === "device_link") paintChip();
   if (S.drawer && ["latency", "mic_dropped", "device_link", "state", "settings"].includes(t)) paintDrawer();
-  const capChanged = window.capEvent ? capEvent(e) : false;     /* captions keep their history on every page */
+  const capChanged = window.capEvent ? capEvent(e) : false;
   if (t === "face" || t === "mouth") { if (S.page === "home") drawFace(); return; }
   if (t === "transcript" && e.role === "assistant") { clearTimeout(afterEvent.u); afterEvent.u = setTimeout(loadUsage, 800); }
   if (S.page === "home") {
@@ -275,7 +258,6 @@ function afterEvent(e) {
   if (S.wizard && ["mic_test", "latency", "state", "device_link", "snapshot"].includes(t)) renderWizard();
 }
 
-/* ---------- loaders ---------- */
 async function loadUsage() {
   const r = await api("/api/usage?days=" + S.days);
   S.usage = r.ok && r.data ? r.data : { cumulative: Array(S.days).fill(0), hours: Array(24).fill(0), daily: [] };
@@ -291,10 +273,9 @@ async function loadMem() {
   if (S.page === "transcript" || (S.page === "settings" && S.cat === "Privacy")) refresh();
 }
 
-/* ---------- connect ---------- */
 function connect() {
   if (DEMO) return startDemo();
-  if (S.off) return;                                      /* shut down from the Home button: stop reconnecting */
+  if (S.off) return;
   try { ws = new WebSocket("ws://" + HOST + ":" + HH.port + "/ws?token=" + encodeURIComponent(HH.token)); } catch (e) { return setTimeout(connect, 1000); }
   let ok = false;
   ws.onopen = () => {
@@ -324,8 +305,6 @@ async function downloadApi(path, name) {
   download(name, await r.resp.blob());
 }
 
-/* ---------- dev auto-reload: in browser mode the backend reports the newest UI file time; reload on change.
-   Python edits restart the backend instead, and the WebSocket reconnects by itself. */
 (function devReload() {
   if (!SAME_ORIGIN || DEMO) return;
   let last = null;
@@ -336,11 +315,10 @@ async function downloadApi(path, name) {
       const st = (await r.json()).stamp;
       if (last !== null && st !== last) location.reload();
       last = st;
-    } catch (e) { /* backend restarting */ }
+    } catch (e) {  }
   }, 1000);
 })();
 
-/* ---------- glass theme: a soft light follows the cursor over glass surfaces ---------- */
 document.addEventListener("pointermove", e => {
   const st = $("#stage"); if (!st || !st.classList.contains("glass")) return;
   const el = e.target.closest && e.target.closest(".card, .pill, .cat, .tab, .chip, .mic button, #drawer section, #topbar");

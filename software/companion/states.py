@@ -1,6 +1,4 @@
-"""Companion state machine. States match the 7 UI states in the mockup brief."""
 from enum import Enum
-
 
 class State(str, Enum):
     SLEEPING = "sleeping"
@@ -10,7 +8,6 @@ class State(str, Enum):
     SPEAKING = "speaking"
     INTERRUPTED = "interrupted"
     DISCONNECTED = "disconnected"
-
 
 ALLOWED = {
     State.DISCONNECTED: {State.SLEEPING, State.WAKING},
@@ -22,7 +19,6 @@ ALLOWED = {
     State.INTERRUPTED:  {State.LISTENING, State.SLEEPING, State.DISCONNECTED},
 }
 
-# Default face emotion shown in each state (the speaking state overrides per sentence).
 STATE_FACE = {
     State.SLEEPING: "sleepy",
     State.WAKING: "surprised",
@@ -33,10 +29,8 @@ STATE_FACE = {
     State.DISCONNECTED: "neutral",
 }
 
-
 class IllegalTransition(Exception):
     pass
-
 
 class StateMachine:
     def __init__(self, on_change=None, initial=State.DISCONNECTED):

@@ -1,6 +1,4 @@
-"""GPU / VRAM diagnostics. pynvml first, nvidia-smi as fallback, never raises."""
 import shutil, subprocess
-
 
 def gpu_info():
     try:
@@ -27,7 +25,6 @@ def gpu_info():
         except Exception:
             pass
     return {"gpu": None, "driver": None, "vram_total_mb": None, "vram_used_mb": None, "source": None}
-
 
 def cuda_ok():
     try:

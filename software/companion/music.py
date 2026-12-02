@@ -1,30 +1,19 @@
-"""Music reactions: listen to what this computer is PLAYING (speaker loopback, not the microphone), find the
-beats, and make the face bob along while it is idle.
-
-Loopback capture uses the `soundcard` package (WASAPI loopback on Windows). If it is missing or the speaker
-can't be opened, the feature just reports why and stays off; nothing else is affected.
-
-Only the beat timing and loudness are used. No audio is saved, sent anywhere or transcribed.
-"""
 import logging, math, threading, time
 import numpy as np
 
 log = logging.getLogger("hullabaloo.music")
 
 SR = 48000
-BLOCK = 1024                     # about 21 ms per block
-
+BLOCK = 1024
 
 class BeatDetector:
-    """Energy-flux beat finder. feed(block of float32 mono samples) -> list of events:
-    ('start',) when music has been playing for START_S, ('stop',) after STOP_S of quiet, ('beat', strength 0..1)."""
     START_S, STOP_S, MIN_GAP_S = 2.0, 2.5, 0.28
 
     def __init__(self, sensitivity=0.5, block_s=BLOCK / SR, clock=None):
         self.block_s = block_s
         self.set_sensitivity(sensitivity)
-        self.avg = 1e-6                     # slow energy average (about 1 s)
-        self.t = 0.0                        # stream time in seconds (independent of the wall clock)
+        self.avg = 1e-6
+        self.t = 0.0
         self.loud_since = None
         self.quiet_since = None
         self.playing = False
@@ -33,8 +22,8 @@ class BeatDetector:
 
     def set_sensitivity(self, s):
         s = max(0.0, min(1.0, float(s)))
-        self.floor_db = -30.0 - 20.0 * s            # 0 -> needs -30 dBFS, 1 -> reacts from -50 dBFS
-        self.ratio = 1.7 - 0.5 * s                  # how far above the average a block must be to count as a beat
+        self.floor_db = -30.0 - 20.0 * s
+        self.ratio = 1.7 - 0.5 * s
 
     def feed(self, x):
         out = []
@@ -65,9 +54,7 @@ class BeatDetector:
         self.avg += (e - self.avg) * a
         return out
 
-
 class MusicListener:
-    """Background thread: speaker loopback -> BeatDetector -> engine.music_event(...) on the engine's loop."""
 
     def __init__(self, engine, recorder_factory=None):
         self.eng = engine
@@ -124,9 +111,7 @@ class MusicListener:
             log.warning("music loopback stopped: %s", ex)
             self._report(False, f"speaker capture stopped: {ex}")
 
-
 def _loopback_recorder():
-    """The default speaker, opened as a loopback 'microphone' (needs `pip install soundcard`)."""
     import soundcard as sc
     spk = sc.default_speaker()
     mic = sc.get_microphone(id=str(spk.name), include_loopback=True)

@@ -1,6 +1,3 @@
-"""Playwright smoke tests for the UI. The static UI is served over http and the backend is mocked
-(WebSocket and fetch), so these run anywhere with Chrome. They do NOT test the real backend or the
-installed Windows app. Skipped when playwright or Chrome are missing."""
 import functools, http.server, json, os, shutil, threading
 from pathlib import Path
 import pytest
@@ -90,7 +87,7 @@ def test_home_has_title_and_no_demo_data(page):
     assert page.is_visible("#ttl") and page.is_visible("#sub")
     assert "Holographic Hullabaloo" in page.inner_text("#ttl")
     assert page.evaluate("S.demo") is False
-    assert page.evaluate("S.transcript.length") == 0          # no fake conversation by default
+    assert page.evaluate("S.transcript.length") == 0
     assert not page.errors
 
 def test_title_in_top_bar_on_every_page(page):
@@ -128,16 +125,16 @@ def test_every_control_sends_its_patch(page):
         go_cat(page, c)
         n = page.evaluate("document.querySelectorAll('#panel [data-k]').length")
         for i in range(n):
-            go_cat(page, c)                       # re-render each time, controls are rebuilt after a change
+            go_cat(page, c)
             el = page.locator("#panel [data-k]").nth(i)
             k = el.get_attribute("data-k")
             tag = el.evaluate("e => e.tagName + ':' + (e.type||'') + ':' + (e.className||'')")
             before = len(sent(page, "settings"))
             if tag.startswith("BUTTON") and "keyrec" in tag:
-                continue                           # hotkey recorder is tested separately
+                continue
             if tag.startswith("BUTTON"):
                 if "pill" in tag and el.get_attribute("data-v") is not None and "on" in (el.get_attribute("class") or "").split():
-                    continue                       # already selected segment, clicking it still sends, but skip
+                    continue
                 el.click()
             elif tag.startswith("INPUT:range"):
                 el.evaluate("e => { e.value = e.min; e.dispatchEvent(new Event('change')); }")

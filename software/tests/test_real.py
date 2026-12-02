@@ -1,9 +1,3 @@
-"""Adapter contract tests with the REAL models. Skipped unless RUN_REAL=1.
-
-    set RUN_REAL=1 && python -m pytest -q tests/test_real.py -s      (Windows cmd)
-    $env:RUN_REAL=1; python -m pytest -q tests/test_real.py -s       (PowerShell)
-
-Each test also skips if its model/runtime is missing. Latency numbers are printed."""
 import asyncio, os, sys, time
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 import numpy as np
@@ -13,7 +7,6 @@ pytestmark = pytest.mark.skipif(os.environ.get("RUN_REAL") != "1", reason="set R
 DEVICE = os.environ.get("HH_STT_DEVICE", "cuda")
 TTS_DEVICE = os.environ.get("HH_TTS_DEVICE", "cpu")
 
-
 @pytest.fixture(scope="module")
 def kokoro():
     pytest.importorskip("kokoro")
@@ -22,13 +15,11 @@ def kokoro():
     k.speak("Warm up.", "am_adam", 1.0)
     return k
 
-
 @pytest.fixture(scope="module")
 def whisper():
     pytest.importorskip("faster_whisper")
     from companion.adapters.real import WhisperSTT
     return WhisperSTT("small", device=DEVICE)
-
 
 @pytest.fixture(scope="module")
 def ollama():
@@ -38,7 +29,6 @@ def ollama():
         pytest.skip("Ollama not running or model not pulled")
     asyncio.run(llm.warm())
     return llm
-
 
 def test_kokoro_phonemes_and_timing(kokoro):
     t = time.monotonic()
@@ -51,7 +41,6 @@ def test_kokoro_phonemes_and_timing(kokoro):
     tl = build_timeline(sp.phonemes, sp.duration_s, times=sp.times)
     assert len({v for _, v in tl}) >= 3
 
-
 def test_whisper_roundtrip(kokoro, whisper):
     from companion.audio_io import resample
     sp = kokoro.speak("Hi, my name is Kanishq and I like robots.", "am_michael", 1.0)
@@ -62,7 +51,6 @@ def test_whisper_roundtrip(kokoro, whisper):
     print(f"\nwhisper {whisper.device}: {(time.monotonic() - t) * 1000:.0f} ms -> {text!r} {whisper.fallback_reason or ''}")
     assert "robots" in text.lower() and "name" in text.lower()
     assert whisper.transcribe(bytes(32000)) == ""
-
 
 def test_ollama_first_sentence_under_2500ms(ollama):
     from companion.persona import build_system_prompt, PersonaStore

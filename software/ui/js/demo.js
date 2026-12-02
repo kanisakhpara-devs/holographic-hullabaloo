@@ -1,5 +1,4 @@
 "use strict";
-/* ?demo=1 only. Fake backend for screenshots and design work. */
 const w = ms => new Promise(r => setTimeout(r, ms));
 function demoUsage() { const n = S.days; let t = 0; S.usage = { cumulative: Array.from({ length: n }, () => t += Math.round(Math.random() * 9)), hours: Array.from({ length: 24 }, (_, h) => h < 8 ? 0 : Math.round(Math.random() * 12)) }; }
 window.demoApi = async function (path, opt) {

@@ -1,9 +1,7 @@
 "use strict";
-/* Nov 25: timers and reminders, study buddy, games, night hours, music reactions (Home strip) plus the
-   Routines and Health settings pages. State comes from {type:"extras"} events and GET /api/extras. */
 S.extras = S.extras || { timers: [], study: null, game: null, night: false, music: { on: false } };
 S.musicStatus = S.musicStatus || { ok: false, message: "off" };
-S.clockSkew = 0;                    /* server time minus browser time, so countdowns match the backend */
+S.clockSkew = 0;
 
 const mmss = s => { s = Math.max(0, Math.round(s)); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60;
   return (h ? h + ":" + String(m).padStart(2, "0") : m) + ":" + String(x).padStart(2, "0"); };
@@ -29,7 +27,6 @@ async function loadExtras() {
   if (r.ok && r.data) { extrasEvent(Object.assign({ type: "extras" }, r.data)); S.musicStatus = r.data.music_status || S.musicStatus; }
 }
 
-/* ---------- Home: one row of chips above the captions ---------- */
 function actsHtml() {
   const x = S.extras, now = nowS(), out = [];
   if (x.night) out.push(`<span class="act night" title="Night hours">🌙 night hours until ${esc(S.settings.night_end)}</span>`);
@@ -47,7 +44,7 @@ function actsHtml() {
   return out.join("");
 }
 function paintActs() { const el = $("#acts"); if (el) el.innerHTML = actsHtml(); }
-setInterval(() => {            /* countdowns tick without rebuilding the row */
+setInterval(() => {
   const now = nowS();
   document.querySelectorAll("#acts .cd").forEach(el => { el.textContent = mmss(+el.dataset.end - now); });
 }, 1000);
@@ -91,7 +88,6 @@ async function gameStart(g) {
   if (r.ok) closeModal(); else toast("Could not start: " + ((r.data && r.data.detail) || r.status));
 }
 
-/* ---------- Settings, Routines ---------- */
 function timeIn(k) { return `<input type="time" data-k="${k}" data-fk="${k}" aria-label="${esc(k)}" value="${esc(sv(k))}" onchange="setS({${k}:this.value})">`; }
 function pageRoutines() {
   const ms = S.musicStatus || {};
@@ -114,7 +110,6 @@ function pageRoutines() {
     + `<h3 style="margin-top:20px">Timers</h3><div class="note">Say "set a timer for 10 minutes", "remind me at 5 pm to start physics", "what timers do I have" or "cancel the pasta timer". Running ones show on Home. They survive a restart, and ring during night hours too.</div>`;
 }
 
-/* ---------- Settings, Health (device health page) ---------- */
 function healthVal(v, unit, digits) { return v == null ? "<span class='nd'>no data</span>" : (digits != null ? (+v).toFixed(digits) : v) + (unit || ""); }
 function healthHtml() {
   const d = S.device || {}, up = S.connected, sim = d.simulated || d.kind === "sim";
@@ -142,10 +137,9 @@ function healthHtml() {
 function pageHealth() { return `<div id="health">${healthHtml()}</div>`; }
 function paintHealth() { const h = $("#health"); if (h) h.innerHTML = healthHtml(); }
 
-/* ---------- Voice & wake: custom wake word helper (added under the wake word rows) ---------- */
 function wakeHelpHtml() {
   const ph = (S.wake && S.wake.phrase) || "hey jarvis";
-  return `<div class="set"><div>Custom wake word<small>Now: "${esc(ph)}". To use "hey hullabaloo", train a model (about an hour, free, in Google Colab, see docs/WAKE_WORD.md), name it hey_hullabaloo.onnx and drop it in the wake word folder. Then switch the mic off and back to wake word.</small></div>
+  return `<div class="set"><div>Custom wake word<small>Now: "${esc(ph)}". For "hey hullabaloo", put hey_hullabaloo.onnx in the wake word folder, then switch the mic off and back to wake word.</small></div>
     <button class="pill" id="wakefolder" onclick="openWakeFolder()">Open folder</button></div>`;
 }
 async function openWakeFolder() { const r = await api("/api/wakeword/folder", { method: "POST" }); if (r.ok && r.data) toast("Folder: " + r.data.folder, 8000); }

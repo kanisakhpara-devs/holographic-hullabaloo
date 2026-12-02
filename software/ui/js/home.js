@@ -1,19 +1,15 @@
 "use strict";
-/* Home page: usage heatmap, face preview, mic switch, live captions (your words + its words, karaoke), talk row.
-   The right column is a flex column, so text sizes follow the Interface size setting and everything reflows. */
 
-/* ---------- usage: labelled heatmap, one square per day = minutes talked ---------- */
 const RAMP = ["#d4dccf", "#bfe3cb", "#86cf9f", "#45b26f", "#16884a"];
 function usageCard() {
   const d = (S.usage && S.usage.daily) || [];
   const mx = Math.max(1, ...d.map(x => x.minutes));
   const total = d.reduce((a, x) => a + x.minutes, 0), turns = d.reduce((a, x) => a + x.turns, 0);
   const lvl = m => m <= 0 ? 0 : Math.min(4, 1 + Math.floor(m / mx * 3.999));
-  /* weeks as columns, Mon..Sun as rows, like a contribution graph */
   const cols = [];
   let col = new Array(7).fill(null);
   d.forEach((x, i) => {
-    const wd = (new Date(x.date + "T12:00:00").getDay() + 6) % 7;      /* Mon=0 */
+    const wd = (new Date(x.date + "T12:00:00").getDay() + 6) % 7;
     if (i && wd === 0) { cols.push(col); col = new Array(7).fill(null); }
     col[wd] = x;
   });
@@ -42,7 +38,7 @@ function usageCard() {
 function renderUsageOnly() { const u = $("#drawer #usage"); if (u) u.outerHTML = usageCard(); }
 
 function renderHome(L, P) {
-  L.innerHTML = "";                                       /* usage moved to the More drawer */
+  L.innerHTML = "";
   P.innerHTML = `<div id="head"><canvas id="face" width="560" height="768" aria-label="Hullabaloo's face"></canvas><div id="zzz"><span>z</span><span>z</span><span>z</span></div></div>
    <div id="hcol">
     <div class="toprow">
@@ -60,7 +56,6 @@ function renderHome(L, P) {
   drawFace(); renderCaptions(true); paintState(); paintLevel(); paintMic(); if (window.paintActs) paintActs();
 }
 
-/* hold to talk: pointer or keyboard (Space/Enter) held */
 function wirePTT() {
   const b = $("#ptt"); if (!b) return; let on = false;
   const down = () => { if (on) return; on = true; b.classList.add("on"); b.textContent = "Listening..."; send({ type: "ptt_down" }); };
@@ -72,7 +67,6 @@ function wirePTT() {
 }
 function sendText() { const i = $("#tx"); if (!i || !i.value.trim()) return; send({ type: "text", text: i.value }); i.value = ""; }
 
-/* ---------- face: drawn by face.js (pixel-art layers) ---------- */
 function drawFace() {
   const c = $("#face"); if (!c || typeof Face === "undefined") return;
   Face.draw(c, { emotion: S.face, mouth: S.mouth, state: S.state, booting: S.booting });
@@ -88,7 +82,6 @@ function paintState() {
   paintMic(); paintHint(); drawFace();
 }
 
-/* one quiet status line above the captions (the conversation itself stays visible) */
 function paintHint() {
   const el = $("#hint"); if (!el) return;
   const m = S.settings.mic_mode || "hotkey", w = S.wake || {};
@@ -107,13 +100,12 @@ function paintHint() {
 }
 function renderSay() { paintHint(); }
 
-/* ---------- 3-way mic switch: off / hotkey only / wake word ---------- */
 function setMic(m) { S.settings.mic_mode = m; send({ type: "settings", patch: { mic_mode: m } }); paintMic(); paintHint(); }
 function paintMic() {
   const g = $("#mic"); if (!g) return;
   const m = S.settings.mic_mode || "hotkey";
   g.querySelectorAll("button").forEach(b => { const on = b.dataset.m === m; b.classList.toggle("on", on); b.setAttribute("aria-checked", on); });
-  g.classList.toggle("live", !!S.micOpen);                       /* red dot only while the OS mic is actually open */
+  g.classList.toggle("live", !!S.micOpen);
   const w = S.wake || {};
   g.title = m === "wake" ? ("Say " + (w.phrase || "hey jarvis") + " or hold Ctrl+Space. " + (w.message || "")) : (m === "hotkey" ? "Mic opens only while you hold Ctrl+Space or Hold to talk." : "Mic closed.");
   g.classList.toggle("warn", m === "wake" && !!w.message && !w.ok);
@@ -127,11 +119,6 @@ function paintLevel() {
   const d = document.querySelector("#dlvl i"); if (d) d.style.width = Math.min(100, S.level * 300) + "%";
 }
 
-/* ======================= live captions =======================
-   S.cap = [{role:"user", text, partial}, {role:"hulla", sents:[{words, times, dur, at, cut}], done}]
-   Your words appear while you talk (rough, then the final Whisper text). Its words light up as they are
-   spoken: spoken = dark, current = glow, upcoming = faded. The box scrolls and follows the current word,
-   unless you scrolled up yourself in the last few seconds. */
 S.cap = S.cap || [];
 const CAP_MAX = 14;
 let capUserScrollAt = 0, capAuto = false;
@@ -166,14 +153,13 @@ function capEvent(e) {
   }
   if (e.type === "transcript" && e.role === "assistant") {
     const h = lastCap("hulla"); if (h) h.done = true;
-    return false;                                  /* let the last sentence finish lighting up */
+    return false;
   }
   if (e.type === "state" && (e.state === "sleeping")) {
     const u = lastCap("user"); if (u && u.partial) S.cap.pop();
   }
   return false;
 }
-/* word start times (s): from Kokoro when the counts match, else spread by word length */
 function wordTimes(words, e) {
   const wt = e.word_times;
   if (Array.isArray(wt) && wt.length === words.length) return wt;
@@ -207,7 +193,6 @@ function renderCaptions(full) {
   paintWords();
 }
 
-/* runs every animation frame while something is being spoken */
 function paintWords() {
   const box = $("#cap"); if (!box) return;
   let cur = null, active = false;
@@ -230,7 +215,7 @@ function paintWords() {
   if (active) { if (!paintWords.raf) paintWords.raf = requestAnimationFrame(() => { paintWords.raf = 0; paintWords(); }); }
 }
 function follow(box, cur) {
-  if (performance.now() - capUserScrollAt < 4000) return;      /* you scrolled up: leave it */
+  if (performance.now() - capUserScrollAt < 4000) return;
   capAuto = true;
   if (cur) {
     const r = cur.offsetTop - box.offsetTop, h = box.clientHeight;
@@ -243,7 +228,6 @@ function follow(box, cur) {
 function stopSubs() { }
 function startSubs() { paintWords(); }
 
-/* ---------- Shut down: unload the AI model from the GPU, close the old app, stop the dev server ---------- */
 async function shutDown() {
   if (!(await ask("Shut down Hullabaloo? This stops the app, unloads the AI model from the GPU, and closes the old installed app if it is running. To start again, double-click DEV.", "Shut down", true))) return;
   const r = await api("/api/shutdown", { method: "POST", body: { confirm: true } });

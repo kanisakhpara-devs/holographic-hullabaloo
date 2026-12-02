@@ -1,9 +1,3 @@
-"""Real adapters: faster-whisper (STT), Ollama (LLM, streamed), Kokoro (TTS).
-Heavy imports are lazy so the repo and the mock tests run without them.
-
-Tested in the Linux sandbox on CPU: Whisper small int8 and Kokoro (see STATUS.md).
-NOT tested here: CUDA, Ollama (no Ollama in the sandbox). Those run on the laptop.
-"""
 import json, logging, os, re, time
 from urllib.parse import urlparse
 import numpy as np
@@ -13,24 +7,19 @@ log = logging.getLogger("hullabaloo.adapters")
 
 MIN_UTTERANCE_S = 0.3
 
-
 def _require_local(url: str):
     host = (urlparse(url).hostname or "").lower()
     if host not in ("127.0.0.1", "localhost", "::1"):
         raise ValueError(f"refusing non-local LLM url {url!r}: everything must stay on this machine")
 
-
 def add_nvidia_dll_dirs():
-    """Windows: pip's nvidia-cublas-cu12 / nvidia-cudnn-cu12 put DLLs in site-packages/nvidia/*/bin,
-    which ctranslate2 cannot find on its own. Register them before importing faster_whisper.
-    Also covers a PyInstaller bundle (sys._MEIPASS)."""
     import sys
     if sys.platform != "win32":
         return []
     import glob, site
     try:
         roots = list(site.getsitepackages())
-    except Exception:                      # frozen apps have no site-packages
+    except Exception:
         roots = []
     roots += [getattr(sys, "_MEIPASS", "")]
     appdata = os.path.join(os.environ.get("APPDATA", ""), "HolographicHullabaloo", "cuda")
@@ -46,10 +35,7 @@ def add_nvidia_dll_dirs():
             pass
     return added
 
-
-# ---------------------------------------------------------------- STT
 class WhisperSTT(STT):
-    """faster-whisper. Tries CUDA float16, falls back to CPU int8 if CUDA or its DLLs fail."""
 
     def __init__(self, model="small", device="cuda", compute_type="float16", download_root=None):
         add_nvidia_dll_dirs()
@@ -59,7 +45,6 @@ class WhisperSTT(STT):
             if device != "cuda":
                 raise RuntimeError("cpu requested")
             self.m = WhisperModel(model, device="cuda", compute_type=compute_type, download_root=download_root)
-            # cuBLAS/cuDNN problems often only show on first use: run a tiny decode now
             list(self.m.transcribe(np.zeros(16000, np.float32), language="en", beam_size=1)[0])
             self.device = "cuda"
         except Exception as ex:
@@ -70,7 +55,6 @@ class WhisperSTT(STT):
             self.device = "cpu"
 
     def transcribe(self, audio: bytes) -> str:
-        """audio: PCM16 mono 16 kHz. Returns '' for too-short or no-speech audio."""
         if len(audio) < MIN_UTTERANCE_S * 16000 * 2:
             return ""
         x = np.frombuffer(audio, np.int16).astype(np.float32) / 32768.0
@@ -79,11 +63,7 @@ class WhisperSTT(STT):
         keep = [s.text.strip() for s in segs if not (s.no_speech_prob > 0.6 and s.avg_logprob < -1.0)]
         return " ".join(keep).strip()
 
-
-# ---------------------------------------------------------------- LLM
 class OllamaLLM(LLM):
-    """Ollama /api/chat with stream=true. Cancelling the consuming task closes the HTTP
-    stream, which makes Ollama stop generating."""
 
     def __init__(self, model="gemma3:4b", url="http://127.0.0.1:11434", keep_alive="30m"):
         _require_local(url)
@@ -112,7 +92,7 @@ class OllamaLLM(LLM):
             async with c.stream("POST", f"{self.url}/api/chat",
                                 json=self._body(system, history, user, options, True)) as r:
                 r.raise_for_status()
-                r.encoding = "utf-8"      # Ollama sends no charset; a guessed one garbled curly quotes on Windows
+                r.encoding = "utf-8"
                 async for line in r.aiter_lines():
                     if not line.strip():
                         continue
@@ -127,14 +107,10 @@ class OllamaLLM(LLM):
                         return
 
     async def warm(self):
-        """1 token request so the model is in VRAM before the first real turn.
-        Must use the SAME num_ctx as real calls: a different context size makes Ollama
-        reload the model (measured on the laptop: 18 s first sentence when it did)."""
         import httpx
         async with httpx.AsyncClient(timeout=180) as c:
             await c.post(f"{self.url}/api/chat", json=self._body("hi", [], "hi", {"num_predict": 1}, False))
 
-    # --- setup helpers (used by the first-run endpoints)
     def is_up(self) -> bool:
         import httpx
         try:
@@ -152,7 +128,6 @@ class OllamaLLM(LLM):
         return any(m.get("name") == want or m.get("model") == want for m in tags)
 
     def pull(self):
-        """Generator of {status, completed, total} dicts from Ollama's pull API."""
         import httpx
         with httpx.stream("POST", f"{self.url}/api/pull", json={"model": self.model, "stream": True},
                           timeout=None) as r:
@@ -161,12 +136,7 @@ class OllamaLLM(LLM):
                 if line.strip():
                     yield json.loads(line)
 
-
-# ---------------------------------------------------------------- TTS
 class KokoroTTS(TTS):
-    """Kokoro 82M via the `kokoro` package (KPipeline, misaki G2P, needs espeak-ng only
-    for out of vocabulary words). Returns phonemes with per-symbol times when the
-    installed kokoro version gives token timestamps (start_ts/end_ts), else even spread."""
 
     SR = 24000
 
@@ -175,8 +145,8 @@ class KokoroTTS(TTS):
         self.device = device
         self.p = KPipeline(lang_code=lang, repo_id=repo_id, device=device)
         self.lang, self.repo_id = lang, repo_id
-        self.pipes = {lang: self.p}        # British voices (bf_ / bm_) get a British pipeline, sharing the model
-        self.timestamps_seen = None        # True/False after the first call
+        self.pipes = {lang: self.p}
+        self.timestamps_seen = None
 
     def _pipe(self, voice):
         want = "b" if voice[:1] == "b" else "a"
@@ -184,7 +154,7 @@ class KokoroTTS(TTS):
             from kokoro import KPipeline
             try:
                 self.pipes[want] = KPipeline(lang_code=want, repo_id=self.repo_id, model=self.p.model)
-            except Exception as ex:                  # missing British G2P data: American pronunciation, same voice
+            except Exception as ex:
                 log.warning("kokoro %s pipeline failed (%s), using %s", want, ex, self.lang)
                 self.pipes[want] = self.p
         return self.pipes[want]
