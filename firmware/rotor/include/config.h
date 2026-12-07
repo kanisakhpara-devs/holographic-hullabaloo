@@ -21,6 +21,7 @@
 #define GLANCE_MAX_COLS      3
 #define SLEEP_AFTER_MS   120000
 #define DARK_AFTER_MS    600000
+#define SLEEP_DIM_PCT        30
 
 #define HALL_MIN_REV_US  10000
 #define HALL_SHOW_REV_US 80000

@@ -198,7 +198,7 @@ Known gaps: the USB sound card on the base needs ESP-IDF / TinyUSB UAC (the Ardu
 
 Full list with a link for every part: [`bom.csv`](bom.csv)
 
-**Total: about $492.43 (Rs 46,292)** at Rs 94 = $1. JLC fab, assembly and shipping lines are estimates until the real quote. Aluminium bar and angle are bought locally in Mumbai; their links are price references.
+**Total: about $699.102 (Rs. 64823.50)** at Rs 94 = $1. JLC fab, assembly and shipping lines are estimates until the real quote. Aluminium bar and angle are bought locally in Mumbai; their links are price references.
 
 | Group | Main parts |
 | --- | --- |

@@ -10,11 +10,14 @@ static const uint8_t H_TX = 0xA5, H_RX = 0x5A;
 
 static const uint32_t TALK_HOLD_MS = 400;
 static const uint32_t TEST_EMOTION_MS = 3000;
+static const uint32_t DEEP_SLEEP_AFTER_MS = 600000;
 static const uint32_t ROTOR_STATUS_EVERY_MS = 5000;
 static const uint32_t ROTOR_REPORT_EVERY_MS = 1000;
 static const uint32_t BUTTON_DEBOUNCE_MS = 30;
 
 static bool awake = false;
+static uint32_t last_near_ms = 0;
+static uint8_t current_mode = MODE_SLEEP;
 static uint8_t emotion = EMO_NEUTRAL, mouth = VIS_CLOSED, brightness = 255;
 static int8_t look = 0;
 static uint32_t last_open_mouth_ms = 0;
@@ -151,7 +154,8 @@ bool serial_poll() {
   if (buf_n == sizeof(buf)) buf_n = 0;
 
   uint8_t mode;
-  if (!awake) mode = MODE_OFF;
+  if (sensors_someone_near() || awake) last_near_ms = now;
+  if (!awake) mode = (now - last_near_ms >= DEEP_SLEEP_AFTER_MS) ? MODE_OFF : MODE_SLEEP;
   else if (talked && now - last_open_mouth_ms < TALK_HOLD_MS) mode = MODE_TALK;
   else mode = MODE_IDLE;
   uint8_t emo = emotion;
@@ -163,6 +167,7 @@ bool serial_poll() {
       test_emotion = 0xFF;
     }
   }
+  current_mode = mode;
   radio_set_state(mode, emo, mouth, look, brightness);
 
   report_inputs(now);
@@ -171,3 +176,5 @@ bool serial_poll() {
 }
 
 bool serial_awake() { return awake; }
+
+bool serial_should_spin() { return current_mode != MODE_OFF; }

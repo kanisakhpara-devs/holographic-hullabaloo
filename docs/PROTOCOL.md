@@ -21,7 +21,7 @@ Drop bytes until the header is first, wait for 5, check the sum. Bad sum: drop o
 |---|---|---|---|---|
 | 1 | FACE | emotion index 0..11 | 0 | show this face |
 | 2 | MOUTH | viseme index 0..5 | 0 | show this mouth shape |
-| 3 | POWER | 0 sleep, 1 awake | 0 | sleeping: LEDs off, motor may stop. awake: spin and show |
+| 3 | POWER | 0 sleep, 1 awake | 0 | sleeping: dim sleepy face, keeps spinning. awake: show |
 | 4 | PING | 0 | 0 | heartbeat, device answers PONG |
 | 5 | BRIGHTNESS | cap 0..255 | 0 | LED brightness cap, device answers BRIGHTNESS_ACK |
 | 6 | SLEEP_ANIM | 0 | 0 | reserved, device ignores it for now |
@@ -78,7 +78,7 @@ Examples (hex):
 
 - ROTOR_POWER and ROTOR_SPIN once a second while the rotor is heard (rpm = 60,000,000 / rev_us, 0 when stopped).
   ROTOR_STATUS on change and every 5 s.
-- POWER sleep = rotor mode OFF. POWER awake = IDLE, or TALK while a non-closed MOUTH arrived in the last 400 ms.
+- POWER sleep = rotor mode SLEEP (sleepy face at 30% brightness, still spinning). After 10 min asleep with nobody near, mode OFF and the motor stops; someone near brings it back to SLEEP. POWER awake = IDLE, or TALK while a non-closed MOUTH arrived in the last 400 ms.
 - SHOW_EMOTION_TEST holds the face for 3 s, even while asleep.
 
 ## Rates

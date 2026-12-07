@@ -19,7 +19,7 @@ void setup() {
 void loop() {
   uint32_t now = millis();
   serial_poll();
-  motor_set_target(serial_awake());
+  motor_set_target(serial_should_spin());
   motor_update(radio_rotor_rev_us());
   radio_update(now);
   digitalWrite(PIN_STATUS_LED, radio_rotor_ok() ? HIGH : (now / 500) % 2);

@@ -19,11 +19,13 @@ static volatile bool busy = false;
 static volatile uint32_t late = 0;
 
 struct Chain { uint8_t blade; uint8_t first_row; };
+// Checked against pcb/hub and pcb/blade: D0..D3 = blade 1 A, blade 1 B, blade 2 A, blade 2 B.
+// Chain A starts mid-blade (row 35) and runs to the top; chain B starts at the tab (row 71) and runs to the middle.
 static const Chain chains[CHAINS] = {
-  {0, 71},
   {0, 35},
-  {1, 71},
+  {0, 71},
   {1, 35},
+  {1, 71},
 };
 
 static void make_spread() {

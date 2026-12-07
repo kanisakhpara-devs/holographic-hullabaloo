@@ -99,7 +99,9 @@ void face_update(uint32_t now) {
   prev_emotion = s.emotion;
   uint32_t idle_for = now - last_activity_ms;
 
-  bool dark = !data_ok || s.mode == MODE_OFF || idle_for >= DARK_AFTER_MS || s.brightness == 0;
+  bool dark = !data_ok || s.mode == MODE_OFF || s.brightness == 0 ||
+              (!radio_fresh && idle_for >= DARK_AFTER_MS);
+  if (s.mode == MODE_SLEEP) s.brightness = (uint8_t)((uint16_t)s.brightness * SLEEP_DIM_PCT / 100);
   uint8_t emotion = s.emotion, mouth = s.mouth;
   if (s.mode == MODE_SLEEP || (s.mode == MODE_IDLE && idle_for >= SLEEP_AFTER_MS)) {
     emotion = EMO_SLEEPY;
